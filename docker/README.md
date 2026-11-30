@@ -32,6 +32,7 @@ AppImage (`alma8` container):
 | `build_compass.sh [--clean]` | Build and install COMPASS. Incremental by default, `--clean` removes build dir first. |
 | `deploy_compass.sh` | Package COMPASS into an AppImage using linuxdeploy |
 | `deploy_jasterix.sh` | Package jASTERIX into an AppImage using linuxdeploy |
+| `run_make_jasterix_appimage.sh [--clean]` | Host script: jASTERIX client AppImage, `build_jasterix.sh` then `deploy_jasterix.sh` in the container. |
 | `build_toe.sh` | Build TOE (unrelated helper project) |
 | `deploy_toe.sh` | Package TOE into an AppImage |
 | `run_bench.sh` | Run SQLite benchmark |
@@ -43,7 +44,8 @@ Windows (`win_deb12` container):
 | `make_windows_build.sh [--clean]` | Orchestrates the full build: jASTERIX, COMPASS, then the ZIP file. Pass `--clean` to delete build dirs first. |
 | `win_build.sh [jasterix\|compass\|all] [--clean]` | Build jASTERIX and/or COMPASS (default `all`). Incremental by default, `--clean` removes the build dirs of the step first. |
 | `win_deploy.sh [--with_tests] [--zip]` | Collect the build with all runtime files into `compass_deploy`. `--zip` also packs `COMPASS_<version>_win64.zip`, `--with_tests` adds `compass_tests.exe` (not for the ZIP file). |
-| `win_unused_dlls.py <deploy_dir> [--remove]` | List (or remove) the DLLs nothing imports. Called by `win_deploy.sh`. |
+| `win_deploy_jasterix.sh [--zip]` | After `win_build.sh jasterix`: collect `jasterix_client.exe` with its DLLs into `jasterix_deploy`. `--zip` also packs `jASTERIX_client_v<version>_win64.zip`. |
+| `win_unused_dlls.py <deploy_dir> [--remove]` | List (or remove) the DLLs nothing imports. Called by `win_deploy.sh` and `win_deploy_jasterix.sh`. |
 
 Other Windows files: `mingw_toolchain.cmake` (CMake toolchain file of the cross build) and `qt5_host_tools.cmake`
 (Linux moc/uic/rcc for the cross build) are copied into the image. `win_test/` has test programs for the Windows
