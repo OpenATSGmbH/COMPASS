@@ -48,7 +48,7 @@ public:
     void backgroundSettingsChanged();
 
 private:
-    void registerTools();
+    void registerTools(GridView* view);
 
     /// adds the background subtree and the grid opacity menu to the layer panel
     void layerPanelAttached();

@@ -85,7 +85,8 @@ enum ValueType
 
 enum CellFlags
 {
-    CellSelected = 1 << 0
+    CellSelected          = 1 << 0, // the cell holds selected records
+    CellSelectedPartially = 1 << 1  // with CellSelected: the cell holds unselected records too
 };
 
 /**

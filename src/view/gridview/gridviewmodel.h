@@ -111,6 +111,10 @@ public:
     /// x / y range of the loaded values, no value without loaded values
     boost::optional<QRectF> dataBoundsXY() const;
 
+    /// Selects the records of all grid cells touched by the rectangle (chart coordinates).
+    /// add_to_selection keeps the selection from before.
+    void selectRectangle(const QRectF& chart_rect, bool add_to_selection);
+
     void viewInfoJSON(nlohmann::json& info) const override;
 
     static const double RangeMinDefault;

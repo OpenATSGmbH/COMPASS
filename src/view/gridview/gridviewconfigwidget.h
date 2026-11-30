@@ -76,6 +76,7 @@ protected:
     void colorLogScaleChanged();
     void minValueChanged();
     void maxValueChanged();
+    void selectionStyleChanged();
     
     void updateConfig();
     void updateDistributedVariable();
@@ -100,6 +101,7 @@ protected:
     QCheckBox*           color_log_check_              = nullptr;
     PropertyValueEdit*   color_value_min_box_          = nullptr;
     PropertyValueEdit*   color_value_max_box_          = nullptr;
+    QComboBox*           selection_style_combo_        = nullptr;
     QPushButton*         reset_min_button_             = nullptr;
     QPushButton*         reset_max_button_             = nullptr;
     QPushButton*         export_button_                = nullptr;

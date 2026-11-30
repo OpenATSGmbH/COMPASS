@@ -25,11 +25,16 @@
 
 #include <QtCharts/QValueAxis>
 
+#include <QImage>
+#include <QPainter>
+#include <QPen>
 #include <QTimer>
 
 #include "boost/date_time/posix_time/posix_time.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace QtCharts
 {
@@ -231,6 +236,38 @@ void GridViewChart::wheelEvent(QWheelEvent* event)
 
 namespace
 {
+    // size of the marks of the selected cells (squares and dots), relative to the cell size
+    const double SquareShareFull    = 0.7;  // side of the square of a fully selected cell
+    const double SquareSharePartial = 0.4;  // side of the square of a partially selected cell
+    const double DotShareFull       = 0.34; // radius of the dot of a fully selected cell
+    const double DotSharePartial    = 0.18; // radius of the dot of a partially selected cell
+    const double DotRadiusMin       = 1.2;  // minimum dot radius in pixels
+    const double DotRadiusAliasMax  = 3.0;  // dots below this radius in pixels are not antialiased (crisp blobs)
+
+    /**
+     * Image of a dot of radius r (logical pixels) at the device resolution scale, centered, transparent around.
+     * Notice: small dots are not antialiased, they would only be smudged.
+     */
+    QImage dotImage(double r, double scale, const QColor& color)
+    {
+        //device pixels, one pixel of margin for the antialiased edge
+        const int size = (int)std::ceil(2.0 * r * scale) + 2;
+
+        QImage image(size, size, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        image.setDevicePixelRatio(scale);
+
+        const double center = size / scale / 2.0;
+
+        QPainter p(&image);
+        p.setRenderHint(QPainter::Antialiasing, r >= DotRadiusAliasMax);
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        p.drawEllipse(QPointF(center, center), r, r);
+
+        return image;
+    }
+
     QRectF mapBounds(QtCharts::QChart* chart, const QRectF& roi, bool is_value)
     {
         auto tl_mapped = is_value ? chart->mapToPosition(roi.topLeft()    ) : chart->mapToValue(roi.topLeft()    );
@@ -288,11 +325,15 @@ void GridViewChart::paintCustomItems(QPaintEvent* event, QPainter& painter)
 
     auto t2 = boost::posix_time::microsec_clock::local_time();
 
-    //borders and sectors above the grid (sectors also without the Background Map), then the points and lines,
-    //the labels on top
+    //borders and sectors above the grid (sectors also without the Background Map), then the selected cells
+    //(not faded with the grid), the points and lines, the labels on top
+    if (render_widget_->background().available())
+        render_widget_->background().paintAbove(painter, plot_area, lonlat);
+
+    paintSelection(painter, plot_area);
+
     if (render_widget_->background().available())
     {
-        render_widget_->background().paintAbove(painter, plot_area, lonlat);
         render_widget_->paintOverlays(painter, plot_area, lonlat);
         render_widget_->paintLabels(painter, plot_area, lonlat);
     }
@@ -309,12 +350,158 @@ void GridViewChart::paintCustomItems(QPaintEvent* event, QPainter& painter)
  */
 void GridViewChart::paintGrid(QPainter& painter, const QRectF& plot_area)
 {
+    QRect  grid_region_cropped;
+    QRectF r_paint;
+    if (!visibleGridRegion(plot_area, grid_region_cropped, r_paint))
+        return;
+
+    const auto& grid_rendering = render_widget_->gridRendering();
+
+    int w = r_paint.width();
+    int h = r_paint.height();
+
+    auto img = grid_rendering.copy(grid_region_cropped).scaled(w, h, Qt::IgnoreAspectRatio, Qt::FastTransformation);
+
+    painter.setClipRect(plot_area);
+    painter.drawImage(QPointF(r_paint.x(), r_paint.y()), img);
+}
+
+/**
+ * The grid cells with selected records, in the selection style of the render options:
+ * - Lines: a border around the cell, crossed diagonally once if partially selected, twice if fully
+ *   selected. The pen is cosmetic, so the cell color shows as the user zooms in.
+ * - Squares / Dots: a centered square / dot, large if fully selected, small if partially selected. The cell
+ *   color stays visible around it. The dots are stamped from one image per size (cheap for many cells).
+ * The cell edges lie on whole pixels shared by neighboring cells (as in the painted grid image), so two
+ * selected neighbors have one border line between them, not two.
+ */
+void GridViewChart::paintSelection(QPainter& painter, const QRectF& plot_area)
+{
+    if (!render_widget_->gridHasSelection())
+        return;
+
+    QRect  region;
+    QRectF r_paint;
+    if (!visibleGridRegion(plot_area, region, r_paint))
+        return;
+
+    const auto cells = render_widget_->selectedImageCells(region);
+    if (cells.empty())
+        return;
+
+    //origin and size of the painted grid image
+    const int x0 = (int)std::round(r_paint.x());
+    const int y0 = (int)std::round(r_paint.y());
+    const int w  = (int)r_paint.width();
+    const int h  = (int)r_paint.height();
+
+    //pixel position of the left / top edge of an image column / row (the edge of the next one is the
+    //right / bottom edge)
+    auto edgeX = [ & ] (int col) { return x0 + (int)std::round((double)(col - region.x()) * w / region.width()); };
+    auto edgeY = [ & ] (int row) { return y0 + (int)std::round((double)(row - region.y()) * h / region.height()); };
+
+    const QColor color = render_widget_->selectionColor();
+    const auto   style = render_widget_->selectionStyle();
+
+    painter.save();
+    painter.setClipRect(plot_area);
+
+    if (style == GridRenderOptions::SelectionStyle::Dots)
+    {
+        //one dot image per size, stamped on every cell: no curves to flatten and fill per cell
+        const double cell_size = std::min((double)w / region.width(), (double)h / region.height());
+
+        //device pixels per logical pixel (high dpi screen, scaled image)
+        const double scale = std::max(1.0, std::abs(painter.deviceTransform().m11()));
+
+        const QImage dot_full    = dotImage(std::max(DotRadiusMin, cell_size * DotShareFull   ), scale, color);
+        const QImage dot_partial = dotImage(std::max(DotRadiusMin, cell_size * DotSharePartial), scale, color);
+
+        //on whole device pixels
+        auto snap = [ scale ] (double v) { return std::round(v * scale) / scale; };
+
+        for (const auto& c : cells)
+        {
+            const QImage& dot  = c.full ? dot_full : dot_partial;
+            const double  half = dot.width() / scale / 2.0;
+
+            const double cx = (edgeX(c.pos.x()) + edgeX(c.pos.x() + 1)) / 2.0;
+            const double cy = (edgeY(c.pos.y()) + edgeY(c.pos.y() + 1)) / 2.0;
+
+            painter.drawImage(QPointF(snap(cx - half), snap(cy - half)), dot);
+        }
+    }
+    else if (style == GridRenderOptions::SelectionStyle::Squares)
+    {
+        //one fillRect per cell, far cheaper than one path of all squares
+        painter.setRenderHint(QPainter::Antialiasing, false);
+
+        for (const auto& c : cells)
+        {
+            const int left   = edgeX(c.pos.x());
+            const int right  = edgeX(c.pos.x() + 1);
+            const int top    = edgeY(c.pos.y());
+            const int bottom = edgeY(c.pos.y() + 1);
+            const int cw     = right - left;
+            const int ch     = bottom - top;
+
+            //on whole pixels, at least one pixel
+            const double share = c.full ? SquareShareFull : SquareSharePartial;
+            const int    sw    = std::max(1, (int)std::round(cw * share));
+            const int    sh    = std::max(1, (int)std::round(ch * share));
+
+            painter.fillRect(left + (cw - sw) / 2, top + (ch - sh) / 2, sw, sh, color);
+        }
+    }
+    else
+    {
+        painter.setRenderHint(QPainter::Antialiasing, false);
+
+        std::vector<QRect> rects;
+        rects.reserve(cells.size());
+
+        std::vector<QLine> lines;
+        lines.reserve(2 * cells.size());
+
+        for (const auto& c : cells)
+        {
+            const int left   = edgeX(c.pos.x());
+            const int right  = edgeX(c.pos.x() + 1);
+            const int top    = edgeY(c.pos.y());
+            const int bottom = edgeY(c.pos.y() + 1);
+
+            //an aliased outline of a QRect covers right() + 1 and bottom() + 1 => on the edges of the next cells
+            rects.emplace_back(left, top, right - left, bottom - top);
+            lines.emplace_back(left, bottom, right, top);
+
+            if (c.full)
+                lines.emplace_back(left, top, right, bottom);
+        }
+
+        QPen pen(color, 1.0);
+        pen.setCosmetic(true);
+
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRects(rects.data(), (int)rects.size());
+        painter.drawLines(lines.data(), (int)lines.size());
+    }
+
+    painter.restore();
+}
+
+/**
+ * The part of the grid image inside the plot area (image pixels) and the rectangle it is painted to.
+ * Returns false if no part of the grid is inside.
+ */
+bool GridViewChart::visibleGridRegion(const QRectF& plot_area, QRect& region, QRectF& r_paint) const
+{
     const auto& grid_bounds    = render_widget_->gridBounds();
     const auto& grid_rendering = render_widget_->gridRendering();
     bool        grid_north_up  = render_widget_->gridIsNorthUp();
 
     if (grid_bounds.isEmpty() || grid_rendering.isNull())
-        return;
+        return false;
 
     QRectF grid_bounds_cropped;
     QRect  grid_region_cropped;
@@ -342,17 +529,12 @@ void GridViewChart::paintGrid(QPainter& painter, const QRectF& plot_area)
 
     //in this case the image region should be outside the plot region => do not draw
     if (grid_region_cropped.isEmpty())
-        return;
+        return false;
 
-    QRectF r_paint = mapBoundsToPosition(chart(), grid_bounds_cropped);
+    region  = grid_region_cropped;
+    r_paint = mapBoundsToPosition(chart(), grid_bounds_cropped);
 
-    int w = r_paint.width();
-    int h = r_paint.height();
-
-    auto img = grid_rendering.copy(grid_region_cropped).scaled(w, h, Qt::IgnoreAspectRatio, Qt::FastTransformation);
-
-    painter.setClipRect(plot_area);
-    painter.drawImage(QPointF(r_paint.x(), r_paint.y()), img);
+    return true;
 }
 
 /**

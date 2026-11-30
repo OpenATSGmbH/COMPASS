@@ -90,6 +90,9 @@ public:
     void setMaxValue(const std::string& value_str, bool notify_changes);
 
     void setGridOpacity(unsigned int percent);
+    /// display of the selected cells, not persisted; a change repaints, no recompute
+    void setSelectionStyle(GridRenderOptions::SelectionStyle style);
+    GridRenderOptions::SelectionStyle selectionStyle() const { return selection_style_; }
 
     // background map, the setters update the display (no recompute)
     void setBackgroundShow(bool show);
@@ -170,6 +173,8 @@ protected:
     GridViewWidget* widget_ = nullptr;
 
     Settings settings_;
+
+    GridRenderOptions::SelectionStyle selection_style_ = GridRenderOptions::SelectionStyle::Dots; // not persisted
 
     PropertyDataType prop_data_type_before_change_;
 };

@@ -216,6 +216,65 @@ void Grid2D::select(const QRectF& roi, bool ok)
 }
 
 /**
+ * Selects the cell of the position, partially: marks it as holding unselected records too. Only a
+ * selected cell can be partially selected, unselecting a cell unselects it partially too. Returns false
+ * for an invalid or out of range position.
+ * Notice: select partially after all selected records are selected, the order of the records is arbitrary.
+*/
+bool Grid2D::select(double x, double y, bool ok, bool partially)
+{
+    size_t idx_x, idx_y;
+    if (index(idx_x, idx_y, x, y) != IndexError::NoError)
+        return false;
+
+    const bool selected = flags_(idx_y, idx_x) & grid2d::CellFlags::CellSelected;
+
+    if (!partially)
+    {
+        select(idx_x, idx_y, ok);
+
+        if (!ok)
+            setFlags(idx_x, idx_y, grid2d::CellFlags::CellSelectedPartially, false);
+    }
+    else if (selected || !ok)
+    {
+        setFlags(idx_x, idx_y, grid2d::CellFlags::CellSelectedPartially, ok);
+    }
+
+    return true;
+}
+
+/**
+ * Bounds of the cells touched by the roi, empty if the roi misses the grid.
+ * Notice: inner far edges are moved inside by a tiny fraction of a cell, as positions on them belong to
+ * the next cell.
+*/
+QRectF Grid2D::cellBounds(const QRectF& roi) const
+{
+    if (!valid())
+        return QRectF();
+
+    const QRectF r = roi.normalized();
+
+    if (r.right() < x0_ || r.left() > x1_ || r.bottom() < y0_ || r.top() > y1_)
+        return QRectF();
+
+    size_t ix0, iy0, ix1, iy1;
+    if (index(ix0, iy0, r.left(), r.top(), true) != IndexError::NoError ||
+        index(ix1, iy1, r.right(), r.bottom(), true) != IndexError::NoError)
+        return QRectF();
+
+    const double eps = 1e-6;
+
+    const double left   = x0_ + ix0 * cell_size_x_;
+    const double top    = y0_ + iy0 * cell_size_y_;
+    const double right  = ix1 + 1 < n_cells_x_ ? x0_ + (ix1 + 1 - eps) * cell_size_x_ : x1_;
+    const double bottom = iy1 + 1 < n_cells_y_ ? y0_ + (iy1 + 1 - eps) * cell_size_y_ : y1_;
+
+    return QRectF(QPointF(left, top), QPointF(right, bottom));
+}
+
+/**
 */
 QRectF Grid2D::gridBounds() const
 {

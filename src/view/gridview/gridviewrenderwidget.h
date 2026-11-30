@@ -29,6 +29,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 class ColorLegendWidget;
 
@@ -38,7 +39,9 @@ enum GridViewTool
     GV_NAVIGATE_TOOL = 0,
     GV_ZOOM_RECT_TOOL,
     GV_SELECT_TOOL,
-    GV_ZOOM_HOME_TOOL
+    GV_ZOOM_HOME_TOOL,
+    GV_DELETE_SELECTION_TOOL,
+    GV_INVERT_SELECTION_TOOL
 };
 
 /**
@@ -94,6 +97,21 @@ public:
     /// width of a grid cell in x, 0 if there is no grid
     double gridCellWidth() const;
     unsigned int gridOpacity() const { return options_.grid_opacity; }
+
+    /// a selected cell of the grid image
+    struct SelectedCell
+    {
+        QPoint pos;          // image pixel position (one pixel per cell)
+        bool   full = true;  // all records of the cell are selected
+    };
+
+    /// cells of the shown grid are selected
+    bool gridHasSelection() const { return grid_has_selection_; }
+    /// the selected cells inside the region of the grid image
+    std::vector<SelectedCell> selectedImageCells(const QRect& region) const;
+    /// color of the selected cells
+    QColor selectionColor() const;
+    GridRenderOptions::SelectionStyle selectionStyle() const { return options_.selection_style; }
 
     /// the text labels of the display data, in the plot showing the lon/lat viewport
     void paintLabels(QPainter& painter, const QRectF& plot_rect, const QRectF& lonlat) const;
@@ -159,6 +177,7 @@ private:
     ColorLegend               legend_;
     int                       legend_decimals_ = -1; // of the shown legend numbers, -1 if not known
     bool                      custom_range_invalid_ = false;
+    bool                      grid_has_selection_   = false; // cells of the shown grid are selected
 
     boost::optional<QRectF> user_view_;        // see setUserView()
     std::string             user_view_domain_; // domain of the display data the user view belongs to

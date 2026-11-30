@@ -416,6 +416,455 @@ TEST_CASE("grid render widget image", "[view][gridrender]")
 
 namespace
 {
+    const QColor Selected(Qt::yellow);
+
+    /// y positions of the pixels of a color in the chart part of the image
+    ColorColumns rowsOf(const QImage& image, const QColor& color, int x_end)
+    {
+        ColorColumns rows;
+
+        for (int y = 0; y < image.height(); ++y)
+        {
+            for (int x = 0; x < x_end; ++x)
+            {
+                if (image.pixelColor(x, y).rgb() != color.rgb())
+                    continue;
+
+                rows.min = std::min(rows.min, y);
+                rows.max = std::max(rows.max, y);
+            }
+        }
+
+        return rows;
+    }
+
+    /// one column of two cells: row 0 (minimum y) Low, row 1 High, the cell of flag_row selected
+    std::shared_ptr<GridDisplayData> makeColumnData(int flag_row, bool north_up)
+    {
+        auto data = makeData({ 0.0 });
+
+        auto& layer = data->layer.value();
+        layer.data.resize(2, 1);
+        layer.data << 0.0,
+                      1.0;
+
+        layer.flags.setZero(2, 1);
+        layer.flags(flag_row, 0) = grid2d::CellFlags::CellSelected;
+
+        layer.ref.img_origin_y = north_up ? 2000.0 : 0.0;
+        layer.ref.is_north_up  = north_up;
+
+        return data;
+    }
+}
+
+TEST_CASE("grid render widget selected cells", "[view][gridrender]")
+{
+    GridViewRenderWidget widget;
+    widget.setFixedPalette(app_palette::light());
+
+    GridRenderOptions options;
+    options.selection_style = GridRenderOptions::SelectionStyle::Lines;
+
+    SECTION("a border around the selected cell, its color stays inside")
+    {
+        auto data = makeData({ 0.0, 1.0, 0.0 });
+        data->layer->flags.setZero(1, 3);
+        data->layer->flags(0, 1) = grid2d::CellFlags::CellSelected;
+
+        widget.setDisplayData(data, options);
+
+        CHECK(widget.gridHasSelection());
+
+        const QImage image = renderImage(widget);
+        const int    chart = image.width() * 3 / 4;
+
+        const auto high     = columnsOf(image, High, 0, chart);
+        const auto selected = columnsOf(image, Selected, 0, chart);
+
+        REQUIRE(high.found());
+        REQUIRE(selected.found());
+
+        //the border lies on the middle cell, which keeps its color inside the border
+        CHECK(selected.min <= high.min);
+        CHECK(selected.max >= high.max);
+        CHECK(selected.max - selected.min < (high.max - high.min) + 4);
+        CHECK(columnsOf(image, Low, 0, chart).found());
+    }
+
+    SECTION("two selected neighbors have one border line between them")
+    {
+        auto data = makeData({ 0.0, 1.0, 0.0, 1.0, 0.0 });
+        data->layer->flags.setConstant(1, 5, grid2d::CellFlags::CellSelected);
+
+        widget.setDisplayData(data, options);
+
+        //cell widths of fractional pixels
+        for (const QSize& size : { QSize(600, 400), QSize(613, 401), QSize(997, 703) })
+        {
+            INFO("image size " << size.width() << "x" << size.height());
+
+            const QImage image = renderImage(widget, size);
+            const int    chart = image.width() * 3 / 4;
+
+            //a row through the middle of the cells, away from the crossings of the diagonals
+            const auto high_rows = rowsOf(image, High, chart);
+            REQUIRE(high_rows.found());
+
+            const int y = (high_rows.min + high_rows.max) / 2;
+
+            //the colors along the row, a run of equal pixels as one entry with its length
+            std::vector<std::pair<QRgb, int>> runs;
+            for (int x = 0; x < chart; ++x)
+            {
+                const QRgb c = image.pixelColor(x, y).rgb();
+
+                if (!runs.empty() && runs.back().first == c)
+                    ++runs.back().second;
+                else
+                    runs.emplace_back(c, 1);
+            }
+
+            //between two cells exactly one border pixel
+            size_t num_inner_borders = 0;
+            for (size_t i = 1; i + 1 < runs.size(); ++i)
+            {
+                const bool between_cells = (runs[ i - 1 ].first == Low.rgb()  && runs[ i + 1 ].first == High.rgb()) ||
+                                           (runs[ i - 1 ].first == High.rgb() && runs[ i + 1 ].first == Low.rgb());
+                if (!between_cells)
+                    continue;
+
+                CHECK(runs[ i ].first == Selected.rgb());
+                CHECK(runs[ i ].second == 1);
+
+                ++num_inner_borders;
+            }
+
+            CHECK(num_inner_borders == 4);
+        }
+    }
+
+    SECTION("without selected cells there is no border")
+    {
+        auto data = makeData({ 0.0, 1.0, 0.0 });
+        data->layer->flags.setZero(1, 3);
+
+        widget.setDisplayData(data, options);
+
+        CHECK(!widget.gridHasSelection());
+
+        const QImage image = renderImage(widget);
+
+        CHECK(!columnsOf(image, Selected, 0, image.width() * 3 / 4).found());
+    }
+
+    SECTION("the flags are in grid order, a north-up image is flipped")
+    {
+        widget.setDisplayData(makeColumnData(0, true), options);
+
+        //row 0 is the minimum y => the lower image row
+        auto cells = widget.selectedImageCells(QRect(0, 0, 1, 2));
+        REQUIRE(cells.size() == 1);
+        CHECK(cells[ 0 ].pos == QPoint(0, 1));
+
+        const QImage image = renderImage(widget);
+        const int    chart = image.width() * 3 / 4;
+
+        const auto low      = rowsOf(image, Low, chart);
+        const auto high     = rowsOf(image, High, chart);
+        const auto selected = rowsOf(image, Selected, chart);
+
+        REQUIRE(low.found());
+        REQUIRE(high.found());
+        REQUIRE(selected.found());
+
+        CHECK(high.max < low.min);
+        CHECK(selected.min > high.max);
+
+        widget.setDisplayData(makeColumnData(0, false), options);
+
+        cells = widget.selectedImageCells(QRect(0, 0, 1, 2));
+        REQUIRE(cells.size() == 1);
+        CHECK(cells[ 0 ].pos == QPoint(0, 0));
+    }
+
+    SECTION("a partially selected cell is crossed once, a fully selected one twice")
+    {
+        auto countSelected = [ & ] (int flags)
+        {
+            auto data = makeData({ 1.0 });
+            data->layer->flags.setConstant(1, 1, flags);
+
+            widget.setDisplayData(data, options);
+
+            const auto cells = widget.selectedImageCells(QRect(0, 0, 1, 1));
+            REQUIRE(cells.size() == 1);
+            CHECK(cells[ 0 ].full == !(flags & grid2d::CellFlags::CellSelectedPartially));
+
+            const QImage image = renderImage(widget);
+            const int    chart = image.width() * 3 / 4;
+
+            size_t n = 0;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < chart; ++x)
+                    if (image.pixelColor(x, y).rgb() == Selected.rgb())
+                        ++n;
+
+            return n;
+        };
+
+        const size_t full    = countSelected(grid2d::CellFlags::CellSelected);
+        const size_t partial = countSelected(grid2d::CellFlags::CellSelected | grid2d::CellFlags::CellSelectedPartially);
+
+        //the second diagonal is the difference, about as long as the cell is wide
+        CHECK(partial > 0);
+        CHECK(full > partial + 100);
+    }
+
+    SECTION("only the cells inside the region")
+    {
+        widget.setDisplayData(makeColumnData(1, true), options);
+
+        CHECK(widget.selectedImageCells(QRect(0, 0, 1, 1)).size() == 1);
+        CHECK(widget.selectedImageCells(QRect(0, 1, 1, 1)).empty());
+    }
+
+    SECTION("the current grid carries no selection")
+    {
+        widget.setDisplayData(makeColumnData(0, true), options);
+
+        const auto grid = widget.currentGrid();
+        REQUIRE(grid.has_value());
+
+        CHECK(!grid->first.hasFlags());
+        CHECK(!grid->second.show_selected);
+    }
+}
+
+namespace
+{
+    /// pixels of a single High cell and of its selection mark
+    struct MarkPixels
+    {
+        ColorColumns cell_cols;     // the cell without selection
+        ColorColumns cell_rows;
+        ColorColumns mark_cols;     // the mark of the selection
+        ColorColumns mark_rows;
+        size_t       num_cell = 0;  // pixels in the cell color around the mark
+        size_t       num_mark = 0;  // pixels in the selection color
+    };
+
+    MarkPixels renderMark(GridViewRenderWidget& widget, GridRenderOptions::SelectionStyle style, int flags)
+    {
+        GridRenderOptions options;
+        options.selection_style = style;
+
+        MarkPixels px;
+
+        //the cell without selection gives its pixels, the chart ends at the legend (its Low square, the
+        //cell has no Low), the plot reaches beyond 3/4 of the image
+        auto data = makeData({ 1.0 });
+        data->layer->flags.setZero(1, 1);
+        widget.setDisplayData(data, options);
+
+        QImage image = renderImage(widget);
+
+        const auto legend = columnsOf(image, Low, 0, image.width());
+        REQUIRE(legend.found());
+
+        const int chart = legend.min;
+
+        px.cell_cols = columnsOf(image, High, 0, chart);
+        px.cell_rows = rowsOf(image, High, chart);
+        REQUIRE(px.cell_cols.found());
+
+        auto selected = makeData({ 1.0 });
+        selected->layer->flags.setConstant(1, 1, flags);
+        widget.setDisplayData(selected, options);
+
+        image = renderImage(widget);
+
+        px.mark_cols = columnsOf(image, Selected, 0, chart);
+        px.mark_rows = rowsOf(image, Selected, chart);
+
+        for (int y = 0; y < image.height(); ++y)
+        {
+            for (int x = 0; x < chart; ++x)
+            {
+                const QRgb c = image.pixelColor(x, y).rgb();
+
+                if (c == High.rgb())
+                    ++px.num_cell;
+                else if (c == Selected.rgb())
+                    ++px.num_mark;
+            }
+        }
+
+        return px;
+    }
+
+    double cellShare(const MarkPixels& px)
+    {
+        const double w = px.cell_cols.max - px.cell_cols.min + 1;
+        const double h = px.cell_rows.max - px.cell_rows.min + 1;
+
+        return px.num_mark / (w * h);
+    }
+
+    /// the mark lies in the center of the cell, the corners keep the cell color
+    void checkCentered(const MarkPixels& px)
+    {
+        REQUIRE(px.mark_cols.found());
+
+        const double cell_x = (px.cell_cols.min + px.cell_cols.max) / 2.0;
+        const double cell_y = (px.cell_rows.min + px.cell_rows.max) / 2.0;
+        const double mark_x = (px.mark_cols.min + px.mark_cols.max) / 2.0;
+        const double mark_y = (px.mark_rows.min + px.mark_rows.max) / 2.0;
+
+        CHECK(std::abs(mark_x - cell_x) <= 1.0);
+        CHECK(std::abs(mark_y - cell_y) <= 1.0);
+
+        CHECK(px.mark_cols.min > px.cell_cols.min);
+        CHECK(px.mark_cols.max < px.cell_cols.max);
+        CHECK(px.mark_rows.min > px.cell_rows.min);
+        CHECK(px.mark_rows.max < px.cell_rows.max);
+    }
+
+    const int FlagsFull    = grid2d::CellFlags::CellSelected;
+    const int FlagsPartial = grid2d::CellFlags::CellSelected | grid2d::CellFlags::CellSelectedPartially;
+}
+
+TEST_CASE("grid render widget selected cells as squares and dots", "[view][gridrender]")
+{
+    GridViewRenderWidget widget;
+    widget.setFixedPalette(app_palette::light());
+
+    //the default style
+    CHECK(GridRenderOptions().selection_style == GridRenderOptions::SelectionStyle::Dots);
+
+    SECTION("squares: large if fully selected, small if partially selected, centered")
+    {
+        const auto full    = renderMark(widget, GridRenderOptions::SelectionStyle::Squares, FlagsFull);
+        const auto partial = renderMark(widget, GridRenderOptions::SelectionStyle::Squares, FlagsPartial);
+
+        checkCentered(full);
+        checkCentered(partial);
+
+        //0.7 and 0.4 of the cell's width and height
+        CHECK(cellShare(full)    == Approx(0.49).margin(0.02));
+        CHECK(cellShare(partial) == Approx(0.16).margin(0.02));
+
+        //an exact rectangle, no blended pixels
+        const auto w = full.mark_cols.max - full.mark_cols.min + 1;
+        const auto h = full.mark_rows.max - full.mark_rows.min + 1;
+        CHECK(full.num_mark == (size_t)(w * h));
+    }
+
+    SECTION("dots: large if fully selected, small if partially selected, centered")
+    {
+        const auto full    = renderMark(widget, GridRenderOptions::SelectionStyle::Dots, FlagsFull);
+        const auto partial = renderMark(widget, GridRenderOptions::SelectionStyle::Dots, FlagsPartial);
+
+        checkCentered(full);
+        checkCentered(partial);
+
+        //round: the diameter is the same in x and y, the radius a share of the shorter cell side
+        const auto diameter = full.mark_cols.max - full.mark_cols.min + 1;
+        CHECK(std::abs(diameter - (full.mark_rows.max - full.mark_rows.min + 1)) <= 1);
+
+        const auto cell_w = full.cell_cols.max - full.cell_cols.min + 1;
+        const auto cell_h = full.cell_rows.max - full.cell_rows.min + 1;
+        CHECK(diameter == Approx(0.68 * std::min(cell_w, cell_h)).margin(3));
+
+        //smaller than a square of the same share, larger for full than for partial
+        CHECK(full.num_mark > 3 * partial.num_mark);
+        CHECK(full.num_mark < diameter * diameter);
+    }
+
+    SECTION("large dots are antialiased, small dots are crisp")
+    {
+        //pixels inside the grid neither in the cell color nor in the selection color (blended edges)
+        auto numBlended = [ & ] (size_t num_cells)
+        {
+            GridRenderOptions options;
+            options.selection_style = GridRenderOptions::SelectionStyle::Dots;
+
+            auto data = makeData(std::vector<double>(num_cells, 1.0));
+            data->layer->flags.setZero(1, (int)num_cells);
+            widget.setDisplayData(data, options);
+
+            QImage image = renderImage(widget);
+
+            const auto legend = columnsOf(image, Low, 0, image.width());
+            REQUIRE(legend.found());
+
+            const auto cols = columnsOf(image, High, 0, legend.min);
+            const auto rows = rowsOf(image, High, legend.min);
+            REQUIRE(cols.found());
+
+            auto selected = makeData(std::vector<double>(num_cells, 1.0));
+            selected->layer->flags.setConstant(1, (int)num_cells, FlagsFull);
+            widget.setDisplayData(selected, options);
+
+            image = renderImage(widget);
+
+            size_t n = 0;
+            for (int y = rows.min; y <= rows.max; ++y)
+            {
+                for (int x = cols.min; x <= cols.max; ++x)
+                {
+                    const QRgb c = image.pixelColor(x, y).rgb();
+                    if (c != High.rgb() && c != Selected.rgb())
+                        ++n;
+                }
+            }
+
+            return n;
+        };
+
+        //one large cell, about 380 x 250 px => radius about 85 px
+        CHECK(numBlended(1) > 0);
+
+        //60 cells of about 6 px => radius about 2 px
+        CHECK(numBlended(60) == 0);
+    }
+
+    SECTION("a style change with the same data repaints the selection")
+    {
+        auto data = makeData({ 1.0 });
+        data->layer->flags.setConstant(1, 1, FlagsFull);
+
+        GridRenderOptions options;
+        options.selection_style = GridRenderOptions::SelectionStyle::Lines;
+        widget.setDisplayData(data, options);
+
+        const QImage lines = renderImage(widget);
+
+        options.selection_style = GridRenderOptions::SelectionStyle::Squares;
+        widget.setDisplayData(data, options);
+
+        CHECK(widget.selectionStyle() == GridRenderOptions::SelectionStyle::Squares);
+
+        const QImage squares = renderImage(widget);
+        const int    chart   = squares.width() * 3 / 4;
+
+        //the square covers far more than the 1 px lines
+        const auto countSelected = [ & ] (const QImage& image)
+        {
+            size_t n = 0;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < chart; ++x)
+                    if (image.pixelColor(x, y).rgb() == Selected.rgb())
+                        ++n;
+            return n;
+        };
+
+        CHECK(countSelected(squares) > 5 * countSelected(lines));
+    }
+}
+
+namespace
+{
     const QColor GeoLow     ("#0000C0");
     const QColor GeoHigh    ("#000080");
     const QColor SectorColor("#FF00FF");

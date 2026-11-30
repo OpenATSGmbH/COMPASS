@@ -688,6 +688,8 @@ void GridViewModel::buildGridFromStash()
 
     loginf << "created grid of " << grid_->numCellsX() << "x" << grid_->numCellsY();
 
+    bool any_selected = false;
+
     for (const auto& dbc_values : getStash().groupedStashes())
     {
         const std::string& group_key = dbc_values.first;
@@ -702,15 +704,44 @@ void GridViewModel::buildGridFromStash()
         const auto& z_values = gds.variable_stashes[ 2 ].values;
 
         traced_assert(x_values.size() == y_values.size() &&
-               y_values.size() == z_values.size());
+               y_values.size() == z_values.size() &&
+               z_values.size() == gds.selected_values.size());
 
         loginf << "group " << group_key
                << " #x " << x_values.size();
 
         for (size_t i = 0; i < z_values.size(); ++i)
         {
-            if (!gds.isNan(0, i) && !gds.isNan(1, i))
-                grid_->addValue(x_values[ i ], y_values[ i ], z_values[ i ]);
+            if (gds.isNan(0, i) || gds.isNan(1, i))
+                continue;
+
+            grid_->addValue(x_values[ i ], y_values[ i ], z_values[ i ]);
+
+            //a selected record marks its cell, also without a value
+            if (gds.selected_values[ i ] && grid_->select(x_values[ i ], y_values[ i ], true))
+                any_selected = true;
+        }
+    }
+
+    //an unselected record in a selected cell makes it partially selected (all selected cells are known now)
+    if (any_selected)
+    {
+        for (const auto& dbc_values : getStash().groupedStashes())
+        {
+            if (hidden_series.count(dbc_values.first))
+                continue;
+
+            const auto& gds      = dbc_values.second;
+            const auto& x_values = gds.variable_stashes[ 0 ].values;
+            const auto& y_values = gds.variable_stashes[ 1 ].values;
+
+            for (size_t i = 0; i < x_values.size(); ++i)
+            {
+                if (gds.selected_values[ i ] || gds.isNan(0, i) || gds.isNan(1, i))
+                    continue;
+
+                grid_->select(x_values[ i ], y_values[ i ], true, true);
+            }
         }
     }
 
@@ -1091,6 +1122,37 @@ boost::optional<QRectF> GridViewModel::dataBoundsXY() const
         return {};
 
     return xy_bounds;
+}
+
+/**
+ * The rectangle snaps to the touched cells, so the selected cells are the ones the user dragged over.
+ * Selection is by position: records without a value of the distributed variable are selected too.
+ */
+void GridViewModel::selectRectangle(const QRectF& chart_rect, bool add_to_selection)
+{
+    //no grid, or a recompute is building it again
+    if (annotationActive() || !grid_ || hasPendingProcessing())
+    {
+        logwrn << "no grid to select from";
+        return;
+    }
+
+    const QRectF cells = grid_->cellBounds(chart_rect);
+
+    loginf << "cells x " << cells.left() << " to " << cells.right()
+           << " y " << cells.top() << " to " << cells.bottom()
+           << " add to selection " << add_to_selection;
+
+    //a rectangle outside the grid selects nothing
+    if (cells.isNull())
+    {
+        if (!add_to_selection)
+            clearSelection();
+
+        return;
+    }
+
+    selectData(cells.left(), cells.right(), cells.top(), cells.bottom(), 0, 1, add_to_selection, false);
 }
 
 /**

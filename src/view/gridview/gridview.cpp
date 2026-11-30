@@ -204,8 +204,9 @@ GridRenderOptions GridView::renderOptions() const
     options.render_settings.min_value = getMinValue();
     options.render_settings.max_value = getMaxValue();
 
-    options.grid_opacity = settings_.grid_opacity;
-    options.background   = backgroundSettings();
+    options.grid_opacity    = settings_.grid_opacity;
+    options.selection_style = selection_style_;
+    options.background      = backgroundSettings();
 
     return options;
 }
@@ -361,6 +362,19 @@ void GridView::setGridOpacity(unsigned int percent)
         return;
 
     setParameter(settings_.grid_opacity, percent);
+    backgroundChanged();
+}
+
+/**
+ * Notice: the new render options reach the render widget like the background settings, which only
+ * repaints the chart.
+ */
+void GridView::setSelectionStyle(GridRenderOptions::SelectionStyle style)
+{
+    if (selection_style_ == style)
+        return;
+
+    selection_style_ = style;
     backgroundChanged();
 }
 

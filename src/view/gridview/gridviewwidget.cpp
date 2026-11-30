@@ -32,6 +32,7 @@
 #include "json.hpp"
 
 #include <QAction>
+#include <QApplication>
 #include <QMenu>
 
 /**
@@ -96,18 +97,69 @@ GridViewWidget::GridViewWidget(GridView* view, QWidget* parent)
     auto config_widget = new GridViewConfigWidget(this);
     setConfigWidget(config_widget);
 
-    registerTools();
+    registerTools(view);
 }
 
 /**
- * The zoom tools are tools of the render widget, registered here at their place in the toolbar. The
- * render widget has registered the navigate tool. The selection tools are not offered.
+ * The selection tools need the model, the view registers them. The zoom tools are tools of the render
+ * widget, registered here at their place in the toolbar. The render widget has registered the navigate tool.
  */
-void GridViewWidget::registerTools()
+void GridViewWidget::registerTools(GridView* view)
 {
+    auto model         = &view->model();
+    auto render_widget = render_widget_;
+
+    auto activeIfVariableDataShownCB = [ render_widget, view ] (QAction* a)
+    {
+        a->setEnabled(render_widget->isDrawn() && view->showsVariables());
+    };
+
+    ViewTool select;
+    select.id       = GV_SELECT_TOOL;
+    select.name     = "Select";
+    select.key      = Qt::Key_S;
+    select.icon     = getIcon("select_action.png");
+    select.cursor   = Qt::CrossCursor;
+    select.kind     = ViewTool::Kind::Mode;
+    select.update   = activeIfVariableDataShownCB;
+    select.callback = [ render_widget, model ] (bool on)
+    {
+        if (!on)
+            return;
+
+        render_widget->requestRectangle([ model ] (const QRectF& rect)
+        {
+            //with the control key the selection from before stays
+            const bool add_to_selection = QApplication::keyboardModifiers() & Qt::ControlModifier;
+
+            model->selectRectangle(rect, add_to_selection);
+        });
+    };
+
+    ViewTool invert_selection;
+    invert_selection.id       = GV_INVERT_SELECTION_TOOL;
+    invert_selection.name     = "Invert Selection";
+    invert_selection.icon     = getIcon("select_invert.png");
+    invert_selection.kind     = ViewTool::Kind::Trigger;
+    invert_selection.update   = activeIfVariableDataShownCB;
+    invert_selection.callback = [ model ] (bool) { model->invertSelection(); };
+
+    ViewTool delete_selection;
+    delete_selection.id       = GV_DELETE_SELECTION_TOOL;
+    delete_selection.name     = "Delete Selection";
+    delete_selection.icon     = getIcon("select_delete.png");
+    delete_selection.kind     = ViewTool::Kind::Trigger;
+    delete_selection.update   = activeIfVariableDataShownCB;
+    delete_selection.callback = [ model ] (bool) { model->clearSelection(); };
+
+    render_widget_->registerTool(select);
     render_widget_->registerZoomRectangleTool();
 
     getViewToolWidget()->addSpacer();
+
+    render_widget_->registerTool(invert_selection);
+    render_widget_->registerTool(delete_selection);
+
     getViewToolWidget()->addSpacer();
 
     render_widget_->registerZoomHomeTool();

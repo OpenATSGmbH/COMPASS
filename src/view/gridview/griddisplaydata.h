@@ -127,12 +127,21 @@ struct GridDisplayData
  */
 struct GridRenderOptions
 {
+    /// display of the selected cells
+    enum class SelectionStyle
+    {
+        Lines = 0, // border, crossed once if partially selected, twice if fully selected
+        Squares,   // centered square, large if fully selected, small if partially selected
+        Dots       // centered dot, large if fully selected, small if partially selected
+    };
+
     GridRenderOptions()
     {
         render_settings.color_map.create(colorscale::ColorScale::Green2Red, 10);
     }
 
-    Grid2DRenderSettings   render_settings;    // color scale, steps, log scale, minimum, maximum
-    unsigned int           grid_opacity = 100; // percent
-    GridBackgroundSettings background;         // color, map, map opacity, borders, sectors, hidden sectors
+    Grid2DRenderSettings   render_settings;                           // color scale, steps, log scale, minimum, maximum
+    unsigned int           grid_opacity    = 100;                     // percent
+    SelectionStyle         selection_style = SelectionStyle::Dots;
+    GridBackgroundSettings background;                                // color, map, map opacity, borders, sectors, hidden sectors
 };

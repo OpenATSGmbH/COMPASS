@@ -18,6 +18,7 @@
 #include "gridviewrenderwidget.h"
 #include "gridviewchart.h"
 #include "grid2dlayerrenderer.h"
+#include "grid2d_defs.h"
 #include "colormapwidget.h"
 #include "axisticks.h"
 #include "property_templates.h"
@@ -355,6 +356,54 @@ double GridViewRenderWidget::gridCellWidth() const
 }
 
 /**
+ * The flags are in grid index order like the values (row 0 = minimum y), the image rows of a north-up
+ * grid are flipped.
+ */
+std::vector<GridViewRenderWidget::SelectedCell> GridViewRenderWidget::selectedImageCells(const QRect& region) const
+{
+    if (!grid_has_selection_)
+        return {};
+
+    const auto& flags = data_->layer->flags;
+
+    const int nrows = (int)flags.rows();
+    const int ncols = (int)flags.cols();
+
+    traced_assert(grid_rendering_.width() == ncols && grid_rendering_.height() == nrows);
+
+    const QRect r = region.intersected(QRect(0, 0, ncols, nrows));
+
+    std::vector<SelectedCell> cells;
+
+    for (int y = r.top(); y <= r.bottom(); ++y)
+    {
+        const int row = grid_north_up_ ? nrows - 1 - y : y;
+
+        for (int x = r.left(); x <= r.right(); ++x)
+        {
+            const int f = flags(row, x);
+            if (!(f & grid2d::CellFlags::CellSelected))
+                continue;
+
+            SelectedCell cell;
+            cell.pos  = QPoint(x, y);
+            cell.full = !(f & grid2d::CellFlags::CellSelectedPartially);
+
+            cells.push_back(cell);
+        }
+    }
+
+    return cells;
+}
+
+/**
+ */
+QColor GridViewRenderWidget::selectionColor() const
+{
+    return render_settings_.color_map.specialColor(ColorMap::SpecialColorSelected);
+}
+
+/**
  * Fonts with a pixel size and without hinting, so the label looks the same at every display scaling.
  */
 void GridViewRenderWidget::paintLabels(QPainter& painter, const QRectF& plot_rect, const QRectF& lonlat) const
@@ -575,6 +624,8 @@ void GridViewRenderWidget::updateRendering()
     grid_north_up_   = true;
     ref_             = RasterReference();
 
+    grid_has_selection_ = false;
+
     //no valid grid no rendering
     if (!data_ || !data_->layer.has_value() || data_->layer->data.cols() < 1 || data_->layer->data.rows() < 1)
     {
@@ -681,7 +732,13 @@ void GridViewRenderWidget::updateRendering()
         colormap_ = render_settings.color_map;
     }
 
+    //selected cells keep their color, the chart paints a border around them
+    render_settings.show_selected = false;
+
     render_settings_ = render_settings;
+
+    grid_has_selection_ = layer.hasFlags() &&
+                          layer.flags.unaryExpr([] (int f) { return f & grid2d::CellFlags::CellSelected; }).any();
 
     //render grid
     auto rendering = Grid2DLayerRenderer::render(layer, render_settings);
@@ -996,7 +1053,11 @@ boost::optional<std::pair<Grid2DLayer, Grid2DRenderSettings>> GridViewRenderWidg
         }
     }
 
-    return std::make_pair(data_->layer.value(), settings);
+    //the selection is a state of the view, not of the grid
+    Grid2DLayer layer = data_->layer.value();
+    layer.flags = {};
+
+    return std::make_pair(layer, settings);
 }
 
 /**

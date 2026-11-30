@@ -76,6 +76,9 @@ public:
 
     void select(size_t x, size_t y, bool ok);
     void select(const QRectF& roi, bool ok);
+    bool select(double x, double y, bool ok, bool partially = false);
+
+    QRectF cellBounds(const QRectF& roi) const;
 
     Eigen::MatrixXd getValues(grid2d::ValueType vtype) const;
     const RasterReference& getReference() const;

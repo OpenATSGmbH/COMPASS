@@ -65,6 +65,8 @@ protected:
     virtual void paintCustomItems(QPaintEvent* e, QPainter& painter) override;
 
     void paintGrid(QPainter& painter, const QRectF& plot_area);
+    void paintSelection(QPainter& painter, const QRectF& plot_area);
+    bool visibleGridRegion(const QRectF& plot_area, QRect& region, QRectF& r_paint) const;
     void setAxisRanges(const QRectF& r);
     /// the user changed zoom or position => kept by the render widget (e.g. across a load)
     void userViewChanged();

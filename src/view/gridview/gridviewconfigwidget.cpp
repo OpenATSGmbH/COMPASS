@@ -182,6 +182,25 @@ GridViewConfigWidget::GridViewConfigWidget(GridViewWidget* view_widget,
 
     layout->addRow("Color Max. Value:", layout_color_max);
 
+    selection_style_combo_ = new QComboBox;
+    selection_style_combo_->addItem("Lines"  , QVariant((int)GridRenderOptions::SelectionStyle::Lines  ));
+    selection_style_combo_->addItem("Squares", QVariant((int)GridRenderOptions::SelectionStyle::Squares));
+    selection_style_combo_->addItem("Dots"   , QVariant((int)GridRenderOptions::SelectionStyle::Dots   ));
+    selection_style_combo_->setToolTip("Display of the cells with selected records: large marks for fully selected, "
+                                       "small ones (one diagonal for lines) for partially selected cells");
+
+    UI_TEST_OBJ_NAME(selection_style_combo_, "selection_style");
+
+    connect(selection_style_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &GridViewConfigWidget::selectionStyleChanged);
+
+    auto selection_style_label = new QLabel("Selection Style:");
+
+    layout->addRow(selection_style_label, selection_style_combo_);
+
+    //@TODO: hidden for now, the view uses its default style
+    selection_style_label->setVisible(false);
+    selection_style_combo_->setVisible(false);
+
     range_info_label_ = new QLabel;
     range_info_label_->setStyleSheet("QLabel { color : red; }");
 
@@ -418,6 +437,13 @@ void GridViewConfigWidget::maxValueChanged()
 
 /**
 */
+void GridViewConfigWidget::selectionStyleChanged()
+{
+    view_->setSelectionStyle((GridRenderOptions::SelectionStyle)selection_style_combo_->currentData().toInt());
+}
+
+/**
+*/
 void GridViewConfigWidget::configChanged_impl()
 {
     updateConfig();
@@ -461,6 +487,10 @@ void GridViewConfigWidget::updateConfig()
     color_value_max_box_->blockSignals(true);
     color_value_max_box_->setValue(settings.render_color_value_max);
     color_value_max_box_->blockSignals(false);
+
+    selection_style_combo_->blockSignals(true);
+    selection_style_combo_->setCurrentIndex(selection_style_combo_->findData(QVariant((int)view_->selectionStyle())));
+    selection_style_combo_->blockSignals(false);
 }
 
 /**

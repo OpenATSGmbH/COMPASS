@@ -5,6 +5,7 @@ target_sources(compass_tests PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/test_grid_render_settings.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_grid_legend.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_grid_region.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/test_grid_selection.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_grid_feature_json.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_grid_render.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_grid_model.cpp
