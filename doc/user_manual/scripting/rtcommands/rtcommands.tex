@@ -375,7 +375,14 @@ index \dots index in the recent file history \\
 \textbf{reconstruct\_references} \\
 \textit{runs the Reconstruct References task} \\
 config \dots optional reconstructor configuration as JSON string, e.g. '\{"current\_reconstructor\_str": "Scoring + UMKalman"\}' \\
-disable\_sensors \dots optional list of sensor names to disable, separated by ';', e.g. "GPS Trail 1;GPS Trail 2" \\
+override\_sensor\_usage \dots optional override of the sensor usage as JSON string, e.g. '\{"use\_dstypes": \{"RefTraj": false\}, "use\_data\_sources": \{"65280": false\}\}' \\
+The override can contain the following entries, each a JSON object:
+\begin{itemize}
+\item \texttt{use\_dstypes}: data source type ("Radar", "MLAT", "ADSB", "Tracker", "RefTraj", "Other") to usage flag
+\item \texttt{use\_data\_sources}: data source ID (SAC * 256 + SIC) to usage flag
+\item \texttt{use\_data\_sources\_lines}: data source ID to a JSON object of line ID ("0" to "3" for L1 to L4) to usage flag
+\end{itemize}
+Only the given entries are set, all other entries keep their current value. The override is checked as a whole before anything is set, an invalid entry (e.g. an unknown data source ID) fails the command without changing the sensor usage. The data of a disabled sensor is still associated to the targets, but not used for the reference calculation, so e.g. a disabled GPS trail can still serve as reference in an evaluation. \\
 
 \textbf{set\_data\_sources} \\
 \textit{sets data source descriptions} \\

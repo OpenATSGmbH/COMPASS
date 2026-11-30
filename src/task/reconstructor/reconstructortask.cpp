@@ -22,6 +22,7 @@
 
 #include "reconstructortaskdialog.h"
 #include "db_context_manager.h"
+#include "data_source.h"
 #include "dbcontent/dbcontent.h"
 #include "dbcontent/dbcontentmanager.h"
 #include "dbcontent/dbcontentdataengine.h"
@@ -1408,6 +1409,110 @@ bool ReconstructorTask::useDataSourceLine(unsigned int ds_id, unsigned int line_
 void ReconstructorTask::useDataSourceLine(unsigned int ds_id, unsigned int line_id, bool value)
 {
     use_data_sources_lines_[to_string(ds_id)][to_string(line_id)] = value;
+}
+
+/**
+ * Sets the given sensor usage entries, all others keep their current value, e.g.
+ * {"use_dstypes": {"RefTraj": false}, "use_data_sources": {"65280": false},
+ *  "use_data_sources_lines": {"26649": {"1": false}}}.
+ * Notice: the whole override is checked before anything is set, so a failing override changes nothing.
+ */
+Result ReconstructorTask::overrideSensorUsage(const nlohmann::json& usage)
+{
+    if (!usage.is_object())
+        return Result::failed("JSON object expected");
+
+    const auto& ctx_man         = manager().dbContextManager();
+    const auto& ds_type_strings = context::DataSource::dsTypeStrings();
+
+    auto idFromKey = [ & ] (const std::string& key, unsigned int& id)
+    {
+        if (key.empty() || key.size() > 9 || key.find_first_not_of("0123456789") != std::string::npos)
+            return false;
+
+        id = (unsigned int)std::stoul(key);
+        return true;
+    };
+
+    auto dsIDFromKey = [ & ] (const std::string& key, unsigned int& ds_id)
+    {
+        return idFromKey(key, ds_id) && ctx_man.hasDataSource(ds_id);
+    };
+
+    std::vector<std::pair<std::string, bool>>                 ds_types;
+    std::vector<std::pair<unsigned int, bool>>                ds_ids;
+    std::vector<std::tuple<unsigned int, unsigned int, bool>> ds_lines;
+
+    // check everything first
+    for (const auto& [ key, value ] : usage.items())
+    {
+        if (!value.is_object())
+            return Result::failed("'" + key + "' is no JSON object");
+
+        if (key == "use_dstypes")
+        {
+            for (const auto& [ ds_type, use ] : value.items())
+            {
+                if (std::find(ds_type_strings.begin(), ds_type_strings.end(), ds_type) == ds_type_strings.end())
+                    return Result::failed("invalid data source type '" + ds_type + "'");
+                if (!use.is_boolean())
+                    return Result::failed("no boolean for data source type '" + ds_type + "'");
+
+                ds_types.emplace_back(ds_type, use.get<bool>());
+            }
+        }
+        else if (key == "use_data_sources")
+        {
+            for (const auto& [ ds_id_str, use ] : value.items())
+            {
+                unsigned int ds_id;
+                if (!dsIDFromKey(ds_id_str, ds_id))
+                    return Result::failed("invalid data source id '" + ds_id_str + "'");
+                if (!use.is_boolean())
+                    return Result::failed("no boolean for data source id '" + ds_id_str + "'");
+
+                ds_ids.emplace_back(ds_id, use.get<bool>());
+            }
+        }
+        else if (key == "use_data_sources_lines")
+        {
+            for (const auto& [ ds_id_str, lines ] : value.items())
+            {
+                unsigned int ds_id;
+                if (!dsIDFromKey(ds_id_str, ds_id))
+                    return Result::failed("invalid data source id '" + ds_id_str + "'");
+                if (!lines.is_object())
+                    return Result::failed("lines of data source id '" + ds_id_str + "' are no JSON object");
+
+                for (const auto& [ line_str, use ] : lines.items())
+                {
+                    unsigned int line_id;
+                    if (!idFromKey(line_str, line_id) || line_id > 3)
+                        return Result::failed("invalid line '" + line_str + "' of data source id '" + ds_id_str + "'");
+                    if (!use.is_boolean())
+                        return Result::failed("no boolean for line '" + line_str + "' of data source id '" + ds_id_str + "'");
+
+                    ds_lines.emplace_back(ds_id, line_id, use.get<bool>());
+                }
+            }
+        }
+        else
+        {
+            return Result::failed("unknown key '" + key + "'");
+        }
+    }
+
+    // then set the given entries
+    for (const auto& [ ds_type, use ] : ds_types)
+        useDSType(ds_type, use);
+
+    for (const auto& [ ds_id, use ] : ds_ids)
+        useDataSource(ds_id, use);
+
+    for (const auto& [ ds_id, line_id, use ] : ds_lines)
+        useDataSourceLine(ds_id, line_id, use);
+
+    return Result::succeeded();
 }
 
 std::set<unsigned int> ReconstructorTask::unusedDSIDs() const

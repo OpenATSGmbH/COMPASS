@@ -96,7 +96,7 @@ loaded), `import_asterix_network_resume`, `import_asterix_network_stop`,
 `mode3a` octal, `address` hex, `id`, `config`), `import_view_points`,
 `import_sectors_json`, `import_data_sources`
 
-**Processing**: `reconstruct_references` (with `config`, `disable_sensors`),
+**Processing**: `reconstruct_references` (with `config`, `override_sensor_usage`),
 `calculate_artas_tr_usage`, `calculate_radar_plot_positions`, `load_data`, `delete_data`
 (with `delete_info` JSON array)
 
