@@ -118,7 +118,7 @@ struct RTCommandReconstructReferences : public rtcommand::RTCommand
 {
     explicit RTCommandReconstructReferences(CompassRoot& root);
 
-    std::string disabled_sensors_;
+    std::string sensor_usage_override_; // JSON, only the given sensor usage entries are set
     std::string config_;
 
 protected:

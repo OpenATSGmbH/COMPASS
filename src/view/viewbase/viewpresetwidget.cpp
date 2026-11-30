@@ -680,7 +680,8 @@ namespace
         int w = img.width()  + 2 * Radius;
         int h = img.height() + 2 * Radius;
         
-        QImage img_out(w, h, img.format());
+        //fixed alpha format (source might be indexed or without alpha => not paintable / no transparency)
+        QImage img_out(w, h, QImage::Format_ARGB32_Premultiplied);
         img_out.fill(Qt::transparent);
 
         QPainter painter(&img_out);
@@ -695,7 +696,8 @@ namespace
         painter.drawPath(path);
 
         painter.drawImage(Radius, Radius, img);
-        
+        painter.end();
+
         return QPixmap::fromImage(img_out);
     }
 }
@@ -986,7 +988,11 @@ void ViewPresetItemListWidget::clear()
     for (auto item : items_)
     {
         item_layout_->removeWidget(item);
-        item->deleteLater(); //better to delete later
+
+        //deferred, as clear might be triggered from within an item's slot (e.g. save button)
+        //=> hide until deleted, stays a child so it is deleted with the list at the latest
+        item->hide();
+        item->deleteLater();
     }
     items_.clear();
 }
@@ -1056,9 +1062,10 @@ void ViewPresetItemListWidget::removeItem(ViewPresets::Key key)
     auto it = std::find_if(items_.begin(), items_.end(), [ & ] (ViewPresetItemWidget* item) { return item->key() == key; });
     traced_assert(it != items_.end());
 
-    //remove item from layout and delete
+    //remove item from layout and delete deferred (item is the sender of the triggering remove signal)
     item_layout_->removeWidget(*it);
-    delete *it;
+    (*it)->hide();
+    (*it)->deleteLater();
 
     //remove from items
     items_.erase(it);
@@ -1242,7 +1249,7 @@ void ViewPresetWidget::createUI()
     show_button_->setCursor(Qt::PointingHandCursor);
     layout->addWidget(show_button_);
 
-    button_menu_ = new QMenu;
+    button_menu_ = new QMenu(this); //setMenu() does not take ownership
     auto action = new QWidgetAction(this);
     action->setDefaultWidget(preset_list_);
     button_menu_->addAction(action);

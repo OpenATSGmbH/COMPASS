@@ -423,29 +423,25 @@ bool RTCommandReconstructReferences::run_impl()
         }
     }
 
-    if (!disabled_sensors_.empty())
+    if (!sensor_usage_override_.empty())
     {
-        auto& ctx_man = root_.compass().dbContextManager();
+        nlohmann::json usage;
 
-        std::vector<std::string> sensors_to_disable = Utils::String::split(disabled_sensors_, ';');
-        for (const auto& sensor_name : sensors_to_disable)
+        try
         {
-            if (sensor_name.empty())
-            {
-                setResultMessage("Invalid list of disabled sensors");
-                return false;
-            }
+            usage = nlohmann::json::parse(sensor_usage_override_);
+        }
+        catch (const std::exception& e)
+        {
+            setResultMessage("Could not parse sensor usage override: " + std::string(e.what()));
+            return false;
+        }
 
-            if (!ctx_man.hasDataSource(sensor_name))
-            {
-                setResultMessage("Invalid sensor '" + sensor_name + "'");
-                return false;
-            }
-
-            auto ds_id = ctx_man.getDataSourceId(sensor_name);
-
-            //deactivate sensor
-            task.useDataSource(ds_id, false);
+        auto res = task.overrideSensorUsage(usage);
+        if (!res.ok())
+        {
+            setResultMessage("Could not apply sensor usage override: " + res.error());
+            return false;
         }
     }
 
@@ -467,13 +463,16 @@ void RTCommandReconstructReferences::collectOptions_impl(OptionsDescription& opt
 {
     ADD_RTCOMMAND_OPTIONS(options)
         ("config,c", po::value<std::string>()->default_value(""), "reconstructor configuration as JSON string")
-        ("disable_sensors,d", po::value<std::string>()->default_value(""), "optional list of sensor names to disable, separated by ';', e.g. 'GPS Trail 1;GPS Trail 2'");
+        ("override_sensor_usage,o", po::value<std::string>()->default_value(""),
+         "optional sensor usage override as JSON string, only the given entries are set, "
+         "e.g. '{\"use_dstypes\": {\"RefTraj\": false}, \"use_data_sources\": {\"65280\": false}, "
+         "\"use_data_sources_lines\": {\"26649\": {\"1\": false}}}'");
 }
 
 void RTCommandReconstructReferences::assignVariables_impl(const VariablesMap& variables)
 {
     RTCOMMAND_GET_VAR_OR_THROW(variables, "config", std::string, config_)
-    RTCOMMAND_GET_VAR_OR_THROW(variables, "disable_sensors", std::string, disabled_sensors_)
+    RTCOMMAND_GET_VAR_OR_THROW(variables, "override_sensor_usage", std::string, sensor_usage_override_)
 }
 
 // analyze data source

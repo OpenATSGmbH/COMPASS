@@ -146,6 +146,7 @@ public:
     void useDataSource(unsigned int ds_id, bool value);
     bool useDataSourceLine(unsigned int ds_id, unsigned int line_id) const;
     void useDataSourceLine(unsigned int ds_id, unsigned int line_id, bool value);
+    Result overrideSensorUsage(const nlohmann::json& usage);
 
     std::set<unsigned int> unusedDSIDs() const;
     std::map<unsigned int, std::set<unsigned int>> unusedDSIDLines() const;
