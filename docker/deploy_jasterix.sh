@@ -9,6 +9,11 @@ export ARCH=x86_64
 export APPIMAGE_EXTRACT_AND_RUN=1
 export NO_STRIP=1
 
+# jASTERIX installs its shared library to /usr/lib in the container (as in deploy_compass.sh).
+# On AlmaLinux /usr/lib is not a default library path and the ldconfig cache of the image does
+# not contain the library, so linuxdeploy would not find it.
+export LD_LIBRARY_PATH=/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+
 JASTERIX_DIR=${WORKSPACE_BASE:-/app/workspace}/jasterix
 APPDIR=$JASTERIX_DIR/appimage/appdir
 
