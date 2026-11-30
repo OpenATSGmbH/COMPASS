@@ -21,6 +21,7 @@
 #include "viewpoint.h"
 #include "logger.h"
 #include "viewpointstablemodel.h"
+#include "viewpointsfilterproxymodel.h"
 #include "imainwindow.h"
 #include "dbcontent/dbcontentmanager.h"
 #include "viewpointsreportgenerator.h"
@@ -33,7 +34,6 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
-#include <QSortFilterProxyModel>
 #include <QFileDialog>
 #include "questiondialog.h"
 
@@ -53,7 +53,7 @@ ViewPointsWidget::ViewPointsWidget(ViewManager& view_manager)
     connect (table_model_, &ViewPointsTableModel::statusesChangedSignal,
              this, &ViewPointsWidget::statusesChangedSlot);
 
-    proxy_model_ = new QSortFilterProxyModel();
+    proxy_model_ = new ViewPointsFilterProxyModel(table_model_->typeColumn(), table_model_->statusColumn());
     proxy_model_->setSourceModel(table_model_);
 
     typesChangedSlot(table_model_->types()); // needs first update
@@ -687,36 +687,14 @@ void ViewPointsWidget::statusesChangedSlot(QStringList statuses)
 
 void ViewPointsWidget::updateFilteredTypes ()
 {
-    QStringList regex_list;
-
-    for (auto& type : types_)
-        if (!filtered_types_.contains(type))
-            regex_list.append(type);
-
-    //"^(Correlation|banana)$"
-    QString regex = "^(" + regex_list.join("|") + ")$";
-    loginf << "'" << regex.toStdString() << "'";
-
     traced_assert(proxy_model_);
-    proxy_model_->setFilterRegExp(QRegExp(regex, Qt::CaseSensitive, QRegExp::RegExp));
-    proxy_model_->setFilterKeyColumn(table_model_->typeColumn()); // type
+    proxy_model_->setHiddenTypes(filtered_types_);
 }
 
 void ViewPointsWidget::updateFilteredStatuses ()
 {
-    QStringList regex_list;
-
-    for (auto& status : statuses_)
-        if (!filtered_statuses_.contains(status))
-            regex_list.append(status);
-
-    //"^(Correlation|banana)$"
-    QString regex = "^(" + regex_list.join("|") + ")$";
-    loginf << "'" << regex.toStdString() << "'";
-
     traced_assert(proxy_model_);
-    proxy_model_->setFilterRegExp(QRegExp(regex, Qt::CaseSensitive, QRegExp::RegExp));
-    proxy_model_->setFilterKeyColumn(table_model_->statusColumn()); // status
+    proxy_model_->setHiddenStatuses(filtered_statuses_);
 }
 
 QStringList ViewPointsWidget::columns() const

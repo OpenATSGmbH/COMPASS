@@ -27,7 +27,7 @@ class ViewPoint;
 
 class QTableView;
 class QPushButton;
-class QSortFilterProxyModel;
+class ViewPointsFilterProxyModel;
 
 /**
  */
@@ -123,7 +123,7 @@ private:
     ViewManager& view_manager_;
 
     QTableView* table_view_{nullptr};
-    QSortFilterProxyModel* proxy_model_{nullptr};
+    ViewPointsFilterProxyModel* proxy_model_{nullptr};
     ViewPointsTableModel* table_model_{nullptr};
 
     QPushButton* import_button_{nullptr};
