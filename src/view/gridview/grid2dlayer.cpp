@@ -151,7 +151,10 @@ nlohmann::json Grid2DLayer::toJSON() const
     unsigned int nx = (unsigned int)data.cols();
     unsigned int ny = (unsigned int)data.rows();
 
-    obj[ TagName      ] = name;
+    //name is optional
+    if (!name.empty())
+        obj[ TagName ] = name;
+
     obj[ TagRef       ] = ref.toJSON();
     obj[ TagNumCellsX ] = nx;
     obj[ TagNumCellsY ] = ny;
@@ -180,14 +183,14 @@ bool Grid2DLayer::fromJSON(const nlohmann::json& obj)
     *this = {};
 
     if (!obj.is_object() ||
-        !obj.contains(TagName) || 
         !obj.contains(TagNumCellsX) ||
         !obj.contains(TagNumCellsY) ||
         (!obj.contains(TagData) && !obj.contains(TagDataRaw)) ||
         !obj.contains(TagRef))
         return false;
 
-    name = obj[ TagName ];
+    if (obj.contains(TagName))
+        name = obj[ TagName ];
 
     if (!ref.fromJSON(obj[ TagRef ]))
         return false;
@@ -387,7 +390,7 @@ bool Grid2DLayers::fromJSON(const nlohmann::json& obj)
     for (const auto& jl : jlayers)
     {
         LayerPtr l(new Grid2DLayer);
-        if (l->fromJSON(jl))
+        if (!l->fromJSON(jl))
             return false;
 
         addLayer(std::move(l));
