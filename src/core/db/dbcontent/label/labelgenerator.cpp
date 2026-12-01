@@ -54,6 +54,9 @@ const int          LabelGenerator::LabelAnchorLengthPxDefault        = 20;
 const unsigned int LabelGenerator::MaxDeclutterLabels                = 200;
 const unsigned int LabelGenerator::MaxDeclutterLabelsConstraintBased = 500;
 const float        LabelGenerator::MaxDeclutterScreenRatio           = 0.4f;
+const unsigned int LabelGenerator::AutoLODMaxLabelsLOD3              = 25;
+const unsigned int LabelGenerator::AutoLODMaxLabelsLOD2              = 50;
+const unsigned int LabelGenerator::AutoLODMaxLabelsSmoothed          = 75;
 
 LabelGenerator::LabelGenerator(DBContentManager& manager)
     : dbcont_manager_(manager)
@@ -652,7 +655,11 @@ bool LabelGenerator::autoLabel() const
 void LabelGenerator::autoLabel(bool auto_label)
 {
     if (config_.auto_label_ != auto_label)
+    {
+        restartAutoLOD(); // number of labels changes abruptly
+
         emit labelConfigChanged();
+    }
 
     config_.auto_label_ = auto_label;
 
@@ -664,14 +671,19 @@ void LabelGenerator::autoAdustCurrentLOD(unsigned int num_labels_on_screen)
 {
     float old_lod = auto_lod_value_;
 
-    if (num_labels_on_screen < 25)
+    if (auto_lod_restart_) // discrete change => jump to the target lod
+        auto_lod_value_ = num_labels_on_screen < AutoLODMaxLabelsLOD3 ? 3 :
+                          (num_labels_on_screen < AutoLODMaxLabelsLOD2 ? 2 : 1);
+    else if (num_labels_on_screen < AutoLODMaxLabelsLOD3)
         auto_lod_value_ = (2*old_lod + 3) / 3;
-    else if (num_labels_on_screen < 50)
+    else if (num_labels_on_screen < AutoLODMaxLabelsLOD2)
         auto_lod_value_ = (2*old_lod + 2) / 3;
-    else if (num_labels_on_screen < 75)
+    else if (num_labels_on_screen < AutoLODMaxLabelsSmoothed)
         auto_lod_value_ = (2*old_lod + 1) / 3;
     else
         auto_lod_value_ = 1;
+
+    auto_lod_restart_ = false;
 
     // failsafe
     if (auto_lod_value_ < 1)
@@ -727,7 +739,10 @@ void LabelGenerator::autoLOD(bool auto_lod)
 
     //start auto adjustment from the selected lod
     if (auto_lod && !config_.auto_lod_)
+    {
         auto_lod_value_ = (float)config_.current_lod_;
+        restartAutoLOD(); // first adjustment jumps to the lod fitting the visible labels
+    }
 
     config_.auto_lod_ = auto_lod;
 

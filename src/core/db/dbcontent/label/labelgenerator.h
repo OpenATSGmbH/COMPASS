@@ -104,6 +104,7 @@ public:
     void autoLabel(bool auto_label);
 
     void autoAdustCurrentLOD(unsigned int num_labels_on_screen);
+    void restartAutoLOD() { auto_lod_restart_ = true; } // next auto lod adjustment jumps to the target lod (discrete changes)
 
     unsigned int currentLOD() const override;
     void currentLOD(unsigned int current_lod);
@@ -223,6 +224,9 @@ public:
     static const unsigned int MaxDeclutterLabelsConstraintBased; // the same for the constraint based method
     static const float        MaxDeclutterScreenRatio;           // no decluttering if the labels cover more of the screen
                                                                  // (0 = no limit)
+    static const unsigned int AutoLODMaxLabelsLOD3;              // auto lod: lod 3 below this number of visible labels
+    static const unsigned int AutoLODMaxLabelsLOD2;              // auto lod: lod 2 below this number of visible labels
+    static const unsigned int AutoLODMaxLabelsSmoothed;          // auto lod: lod 1 smoothed below, directly from this number
 
 protected:
     //virtual void checkSubConfigurables();
@@ -263,6 +267,8 @@ protected:
     label_placement::Method label_placement_method_ {label_placement::Method::ConstraintBased}; // not part of the config
 
     float auto_lod_value_ {1}; // runtime lod adjusted by auto lod, not part of the config (1...3, float for filter function)
+    bool  auto_lod_restart_ {true}; // next adjustment jumps to the target lod instead of smoothing (set by discrete
+                                    // changes, consumed by the adjustment)
 
     float label_distance_ {0.5}; // 0 ... 1
 
