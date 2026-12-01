@@ -745,7 +745,7 @@ void ASTERIXJSONParser::checkIfKeysExistsInMappings(const std::string& location,
 
         auto& child_json = addNewSubConfiguration("JSONDataMapping");
         child_json[Configuration::ParameterSection]["json_key"] = location;
-        child_json[Configuration::ParameterSection]["dbcontent_name"] = db_content_name_;
+        child_json[Configuration::ParameterSection]["db_content_name"] = db_content_name_;
 
         if (is_in_array)
             child_json[Configuration::ParameterSection]["in_array"] = true;

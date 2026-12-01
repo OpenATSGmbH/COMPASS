@@ -331,7 +331,7 @@ void ASTERIXImportTaskWidget::addParserSlot()
 
         auto& child_json = current->addNewSubConfiguration("ASTERIXJSONParser", instance);
         child_json[Configuration::ParameterSection]["category"] = cat;
-        child_json[Configuration::ParameterSection]["dbcontent_name"] = dbcontent_name;
+        child_json[Configuration::ParameterSection]["db_content_name"] = dbcontent_name;
 
         current->createSubConfigurable(child_json);
         updateParserBox();
@@ -346,11 +346,22 @@ void ASTERIXImportTaskWidget::removeObjectParserSlot()
     if (object_parser_box_->currentIndex() >= 0)
     {
         unsigned int cat = object_parser_box_->currentText().toUInt();
+        auto id = object_parser_box_->currentText().toStdString();
 
         traced_assert(task_.schema() != nullptr);
         std::shared_ptr<ASTERIXJSONParsingSchema> current = task_.schema();
 
         traced_assert(current->hasObjectParser(cat));
+
+        // delete the cached parser widget first => its destructor still finds the parser
+        if (object_parser_widgets_.count(id))
+        {
+            auto w = object_parser_widgets_.at(id);
+            object_parser_widget_->removeWidget(w);
+            delete w;
+            object_parser_widgets_.erase(id);
+        }
+
         current->removeParser(cat);
 
         updateParserBox();

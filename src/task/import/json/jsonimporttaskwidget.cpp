@@ -374,7 +374,7 @@ void JSONImportTaskWidget::addObjectParserSlot()
         std::string instance = "JSONObjectParser" + dbcontent_name + "0";
 
         auto& child_json = current->addNewSubConfiguration("JSONObjectParser", instance);
-        child_json[Configuration::ParameterSection]["dbcontent_name"] = dbcontent_name;
+        child_json[Configuration::ParameterSection]["db_content_name"] = dbcontent_name;
 
         current->createSubConfigurable(child_json);
         updateParserBox();

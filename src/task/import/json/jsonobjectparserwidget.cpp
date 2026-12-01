@@ -364,7 +364,7 @@ void JSONObjectParserWidget::addNewMappingSlot()
 
     auto& child_json = parser_->addNewSubConfiguration("JSONDataMapping");
     child_json[Configuration::ParameterSection]["json_key"] = Configuration::getInstanceName(child_json);
-    child_json[Configuration::ParameterSection]["dbcontent_name"] = parser_->dbContentName();
+    child_json[Configuration::ParameterSection]["db_content_name"] = parser_->dbContentName();
 
     parser_->createSubConfigurable(child_json);
 
