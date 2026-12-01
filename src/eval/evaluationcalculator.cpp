@@ -1147,11 +1147,12 @@ void EvaluationCalculator::deleteCurrentStandard()
     if (names.size() > 1)
         next_name = pos + 1 < names.size() ? names.at(pos + 1) : names.at(pos - 1);
 
+    // switch first => widgets of the deleted standard are removed while it still exists
+    currentStandardName(next_name);
+
     standards_.erase(iter);
 
     emit standardsChanged();
-
-    currentStandardName(next_name);
 }
 
 /**

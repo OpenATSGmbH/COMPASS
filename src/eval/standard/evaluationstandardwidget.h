@@ -36,7 +36,6 @@ class BaseConfig;
 
 
 class QTreeView;
-class QStackedWidget;
 class QSplitter;
 
 class EvaluationStandardWidget : public QWidget
@@ -70,6 +69,9 @@ public:
 
     void showMenu (const QPoint& global_pos);
     void showGroupMenu (Group& group, const QPoint& global_pos);
+    void showRequirementMenu (Group& group,
+                              EvaluationRequirement::BaseConfig& req,
+                              const QPoint& global_pos);
 
 protected:
     void showContextMenu(const QPoint& pos);
@@ -81,7 +83,8 @@ protected:
 
     QSplitter* splitter_ {nullptr};
 
-    QStackedWidget* requirements_widget_{nullptr};
+    QWidget* requirements_widget_{nullptr}; // container of the shown requirement widget
+    QWidget* requirement_widget_{nullptr};  // shown requirement widget, created on demand, owned by the container
 
     QMenu menu_;
 

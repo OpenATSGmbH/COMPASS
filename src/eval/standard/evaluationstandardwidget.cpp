@@ -25,7 +25,6 @@
 #include <QVBoxLayout>
 #include <QLabel>
 #include <QHBoxLayout>
-#include <QStackedWidget>
 #include <QScrollArea>
 #include <QSplitter>
 #include <QSettings>
@@ -67,12 +66,16 @@ EvaluationStandardWidget::EvaluationStandardWidget(EvaluationStandard& standard)
     splitter_->addWidget(tree_view_.get());
     //req_layout->addWidget(tree_view_.get());
 
-    // requirements stack
+    // requirement widget container
     QScrollArea* scroll_area = new QScrollArea();
     scroll_area->setWidgetResizable(true);
 
-    requirements_widget_ = new QStackedWidget();
-    requirements_widget_->setObjectName("requirement_stack");
+    requirements_widget_ = new QWidget();
+    requirements_widget_->setObjectName("requirement_stack"); // name used by the user manual screenshots
+
+    QVBoxLayout* requirements_layout = new QVBoxLayout();
+    requirements_layout->setContentsMargins(0, 0, 0, 0);
+    requirements_widget_->setLayout(requirements_layout);
 
     scroll_area->setWidget(requirements_widget_);
 
@@ -141,6 +144,20 @@ void EvaluationStandardWidget::showContextMenu(const QPoint& pos)
         Group* group = dynamic_cast<Group*>(item);
         traced_assert(group);
         showGroupMenu(*group, global_pos);
+    }
+    else if (dynamic_cast<EvaluationRequirement::BaseConfig*>(item))
+    {
+        loginf << "got config";
+
+        EvaluationRequirement::BaseConfig* config = dynamic_cast<EvaluationRequirement::BaseConfig*>(item);
+        traced_assert(config);
+
+        // the parent item of a requirement is its group
+        auto* parent_item = static_cast<EvaluationStandardTreeItem*>(index.parent().internalPointer());
+        Group* group = dynamic_cast<Group*>(parent_item);
+        traced_assert(group);
+
+        showRequirementMenu(*group, *config, global_pos);
     }
 }
 
@@ -224,6 +241,9 @@ void EvaluationStandardWidget::addGroupSlot()
 void EvaluationStandardWidget::deleteGroupSlot(Group& group)
 {
     loginf << "standard " << standard_.name() << " group " << group.name();
+
+    // the shown widget might belong to a requirement of the group
+    showRequirementWidget(nullptr);
 
     model().beginReset();
 
@@ -317,6 +337,9 @@ void EvaluationStandardWidget::deleteRequirementSlot(Group& group, EvaluationReq
     if (QuestionDialog::ask(nullptr, "Delete Requirement",
             ("Confirm to delete requirement '" + name + "'").c_str()))
     {
+        // the shown widget might belong to the requirement
+        showRequirementWidget(nullptr);
+
         model().beginReset();
 
         group.removeRequirementConfig(name);
@@ -335,21 +358,12 @@ void EvaluationStandardWidget::showRequirementWidget(QWidget* widget)
 {
     traced_assert(requirements_widget_);
 
-    if (!widget)
-    {
-        while (requirements_widget_->count() > 0)  // remove all widgets
-        {
-            auto* widget = requirements_widget_->widget(0);
-            requirements_widget_->removeWidget(widget);
-            delete widget;
-        }
-        return;
-    }
+    // widgets are created on demand => only the shown one exists, deleting it removes it from the layout
+    delete requirement_widget_;
+    requirement_widget_ = widget;
 
-    if (requirements_widget_->indexOf(widget) < 0)
-        requirements_widget_->addWidget(widget);
-
-    requirements_widget_->setCurrentWidget(widget);
+    if (requirement_widget_)
+        requirements_widget_->layout()->addWidget(requirement_widget_);
 }
 
 void EvaluationStandardWidget::showMenu (const QPoint& global_pos)
@@ -381,17 +395,6 @@ void EvaluationStandardWidget::showGroupMenu (Group& group, const QPoint& global
             connect(action, &QAction::triggered, [this,&group,class_name]() {this->addRequirementSlot(group, class_name);});
         }
 
-        {
-            QMenu* del_menu = menu.addMenu("Delete Requirement");
-
-            for (auto& cfg_it : group.configs())
-            {
-                QAction* action = del_menu->addAction(cfg_it->name().c_str());
-                connect(action, &QAction::triggered, [this,&cfg_it,&group]() {
-                    this->deleteRequirementSlot(group, *cfg_it.get());});
-            }
-        }
-
         menu.addSeparator();
 
         {
@@ -412,6 +415,17 @@ void EvaluationStandardWidget::showGroupMenu (Group& group, const QPoint& global
     menu.exec(global_pos);
 }
 
+void EvaluationStandardWidget::showRequirementMenu (Group& group,
+                                                    EvaluationRequirement::BaseConfig& req,
+                                                    const QPoint& global_pos)
+{
+    QMenu menu;
+
+    QAction* del_action = menu.addAction("Delete Requirement");
+    connect(del_action, &QAction::triggered, [this,&group,&req]() {this->deleteRequirementSlot(group, req);});
+
+    menu.exec(global_pos);
+}
 
 QWidget* EvaluationStandardWidget::createMainWidget()
 {

@@ -6746,7 +6746,7 @@
                 },
                 {
                     "file": "eval/figures/eval_standard_add_req.png",
-                    "dirty": false,
+                    "dirty": true,
                     "used": true,
                     "used_in": [
                         "eval/evaluation.tex:245"
