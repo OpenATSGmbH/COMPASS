@@ -20,7 +20,6 @@
 #include "dbinterface.h"
 #include "dbcontent/dbcontent.h"
 #include "db_context_manager.h"
-#include "dbcontent/variable/variablewidget.h"
 #include "stringconv.h"
 #include "global.h"
 
@@ -447,11 +446,6 @@ std::string Variable::originInfo() const
 //    unit_ = other.unit_;
 //    other.unit_ = "";
 
-//    widget_ = other.widget_;
-//    if (widget_)
-//        widget_->setVariable(*this);
-//    other.widget_ = nullptr;
-
 //    other.configuration().updateParameterPointer("name", &name_);
 //    other.configuration().updateParameterPointer("description", &description_);
 //    other.configuration().updateParameterPointer("variable_identifier", &db_column_name_);
@@ -466,11 +460,6 @@ std::string Variable::originInfo() const
 
 Variable::~Variable()
 {
-    if (widget_)
-    {
-        delete widget_;
-        widget_ = nullptr;
-    }
 }
 
 bool Variable::operator==(const Variable& var)
@@ -682,17 +671,6 @@ std::string Variable::dimensionUnitStr() const
         return dimension_ + ":" + unit_;
     else
         return "";
-}
-
-VariableWidget* Variable::widget()
-{
-    if (!widget_)
-    {
-        widget_ = new VariableWidget(*this);
-        traced_assert(widget_);
-    }
-
-    return widget_;
 }
 
 Variable::Representation Variable::representation() const { return representation_; }

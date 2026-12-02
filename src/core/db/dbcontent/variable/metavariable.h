@@ -26,8 +26,6 @@
 namespace dbContent
 {
 
-class MetaVariableWidget;
-
 class MetaVariable : public Configurable
 {
 public:
@@ -73,11 +71,6 @@ public:
     //    std::string getMinStringRepresentation() const;
     //    std::string getMaxStringRepresentation() const;
 
-    MetaVariableWidget* widget();
-
-    void unlock();
-    void lock();
-
     bool hasDBContent() const;
 
     DBContentManager& dbContentManager() { return object_manager_; }
@@ -90,10 +83,6 @@ protected:
     nlohmann::json dbcont_variables_; // dbcont name -> var name
 
     DBContentManager& object_manager_;
-
-    MetaVariableWidget* widget_;
-
-    bool locked_{false};
 
     std::map<std::string, Variable&> variables_; // dbcont name -> var
 

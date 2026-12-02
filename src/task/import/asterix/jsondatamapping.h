@@ -22,7 +22,6 @@
 #include "configurable.h"
 #include "format.h"
 #include "json_fwd.hpp"
-#include "jsondatamappingwidget.h"
 #include "nullablevector.h"
 
 namespace dbContent {
@@ -32,13 +31,10 @@ class Variable;
 }
 
 class TaskManager;
-class JSONObjectParser;
 
 class JSONDataMapping : public Configurable
 {
   public:
-    // uses Configurable* because JSONDataMapping has multiple parent types
-    // (JSONObjectParser and ASTERIXJSONParser) with no common base other than Configurable
     JSONDataMapping(nlohmann::json& config, Configurable* parent, TaskManager& task_man);
     //JSONDataMapping() = default;
     //JSONDataMapping(JSONDataMapping&& other) { *this = std::move(other); }
@@ -147,8 +143,6 @@ class JSONDataMapping : public Configurable
     size_t num_sub_keys_;
     std::vector<std::string>::iterator last_key_;
     std::vector<std::string>::iterator second_to_last_key_;
-
-    std::unique_ptr<JSONDataMappingWidget> widget_;
 
     void initialize();
 

@@ -46,7 +46,6 @@ class IViewProvider;
 class IFilterProvider;
 class IEvalProvider;
 class DBContent;
-class DBContentManagerWidget;
 class DBSchemaManager;
 class DBContentDeleteDBJob;
 class DBContentInsertDBJob;
@@ -89,7 +88,6 @@ public slots:
 
 signals:
     void dbContentStatusChanged();
-    void dbObjectsChangedSignal();
     void reportContentsChangedSignal(); // the offered Report Variables changed
     void associationStatusChangedSignal();
 
@@ -136,7 +134,6 @@ public:
     bool existsDBContent(const std::string& dbcontent_name) const;
     DBContent& dbContent(const std::string& dbcontent_name);
     const DBContent& dbContent(const std::string& dbcontent_name) const;
-    void deleteDBContent(const std::string& dbcontent_name);
     bool hasData();
 
     using DBContentIterator = typename std::map<std::string, DBContent*>::iterator;
@@ -192,8 +189,6 @@ public:
 
     void deleteData(const nlohmann::json& delete_info);
     void deleteDBContentData(boost::posix_time::ptime before_timestamp);
-
-    DBContentManagerWidget* widget();
 
     bool hasAssociations() const;
     bool artasAssociationsCreated();
@@ -311,7 +306,6 @@ protected:
     std::vector<std::unique_ptr<dbContent::ReportContent>> report_contents_; // in report order
 
     std::unique_ptr<DBContentDataEngine> data_engine_;
-    std::unique_ptr<DBContentManagerWidget> widget_;
     std::unique_ptr<dbContent::DBContentEditDialog> db_content_edit_dialog_;
     // shared with ViewManager so it cannot be released while a load it started is in flight
     std::shared_ptr<ViewableDataConfig> viewable_data_cfg_;

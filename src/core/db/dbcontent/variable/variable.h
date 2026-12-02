@@ -40,8 +40,6 @@ namespace context { class DBContextManager; }
 namespace dbContent
 {
 
-class VariableWidget;
-
 class Variable : public QObject, public Property, public Configurable
 {
     Q_OBJECT
@@ -171,8 +169,6 @@ class Variable : public QObject, public Property, public Configurable
 //    std::string getMaxString();
 //    std::string getMinStringRepresentation();
 //    std::string getMaxStringRepresentation();
-
-    VariableWidget* widget();
 
     Representation representation() const;
     Representation& representationRef() { return representation_; } // have to take care of representation_str
@@ -305,8 +301,6 @@ private:
 //    std::string min_;
 //    /// Maximum as string
 //    std::string max_;
-
-    VariableWidget* widget_{nullptr};
 
     std::string getDataSourcesAsString(const std::string& value) const;
 

@@ -22,7 +22,6 @@
 #include "dbcontent/dbcontent.h"
 #include "dbcontent/dbcontentmanager.h"
 #include "dbcontent/variable/variable.h"
-#include "dbcontent/variable/metavariablewidget.h"
 
 using namespace std;
 
@@ -31,8 +30,7 @@ namespace dbContent
 
 MetaVariable::MetaVariable(nlohmann::json& config, DBContentManager* parent)
     : Configurable(config, parent),
-      object_manager_(*parent),
-      widget_(nullptr)
+      object_manager_(*parent)
 {
     registerParameter("name", &name_, std::string());
     registerParameter("group", &group_, std::string());
@@ -85,12 +83,6 @@ MetaVariable::MetaVariable(nlohmann::json& config, DBContentManager* parent)
 
 MetaVariable::~MetaVariable()
 {
-    if (widget_)
-    {
-        delete widget_;
-        widget_ = nullptr;
-    }
-
     variables_.clear();
 }
 
@@ -152,41 +144,6 @@ bool MetaVariable::uses(const Variable& variable)
             return true;
 
     return false;
-}
-
-MetaVariableWidget* MetaVariable::widget()
-{
-    if (!widget_)
-    {
-        widget_ = new MetaVariableWidget(*this);
-
-        if (locked_)
-            widget_->lock();
-    }
-    traced_assert(widget_);
-    return widget_;
-}
-
-void MetaVariable::unlock()
-{
-    if (!locked_)
-        return;
-
-    locked_ = false;
-
-    if (widget_)
-        widget_->unlock();
-}
-
-void MetaVariable::lock()
-{
-    if (locked_)
-        return;
-
-    locked_ = true;
-
-    if (widget_)
-        widget_->lock();
 }
 
 std::string MetaVariable::name() const { return name_; }

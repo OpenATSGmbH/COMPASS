@@ -20,7 +20,6 @@
 
 #include "dialogs.h"
 #include "createartasassociationstask.h"
-#include "jsonimporttask.h"
 #include "radarplotpositioncalculatortask.h"
 #include "viewpointsimporttask.h"
 #include "gpstrailimporttask.h"
@@ -222,10 +221,9 @@ GenerateResult TaskManager::generateSubConfigurable_impl(nlohmann::json& child_j
     }
     else if (class_name == "JSONImportTask")
     {
-        traced_assert(!json_import_task_);
-        json_import_task_.reset(new JSONImportTask(child_json, this));
-        traced_assert(json_import_task_);
-        addTask(class_name, json_import_task_.get());
+        // legacy - JSON import removed, ignore config
+        loginf << "ignoring legacy JSONImportTask config";
+        return GenerateResult::Skipped;
     }
     else if (class_name == "GPSTrailImportTask")
     {
@@ -328,12 +326,6 @@ void TaskManager::checkSubConfigurables()
         traced_assert(view_points_import_task_);
     }
 
-    if (!json_import_task_)
-    {
-        createSubConfigurableFromConfig("JSONImportTask", "JSONImportTask0");
-        traced_assert(json_import_task_);
-    }
-
     if (!gps_trail_import_task_)
     {
         createSubConfigurableFromConfig("GPSTrailImportTask", "GPSTrailImportTask0");
@@ -422,7 +414,6 @@ void TaskManager::shutdown()
     asterix_importer_task_ = nullptr;
 
     view_points_import_task_ = nullptr;
-    json_import_task_ = nullptr;
     gps_trail_import_task_ = nullptr;
     //gps_import_csv_task_ = nullptr;
     radar_plot_position_calculator_task_ = nullptr;
@@ -459,14 +450,6 @@ ViewPointsImportTask& TaskManager::viewPointsImportTask() const
 {
     traced_assert(view_points_import_task_);
     return *view_points_import_task_;
-}
-
-/**
- */
-JSONImportTask& TaskManager::jsonImporterTask() const
-{
-    traced_assert(json_import_task_);
-    return *json_import_task_;
 }
 
 /**

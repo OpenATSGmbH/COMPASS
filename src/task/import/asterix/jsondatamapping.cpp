@@ -20,8 +20,6 @@
 #include "dbcontent/dbcontent.h"
 #include "dbcontent/dbcontentmanager.h"
 #include "dbcontent/variable/variable.h"
-#include "jsondatamappingwidget.h"
-#include "jsonobjectparser.h"
 #include "unit.h"
 #include "unitmanager.h"
 
@@ -76,11 +74,6 @@ using namespace nlohmann;
 //    other.configuration().updateParameterPointer("unit", &unit_);
 //    other.configuration().updateParameterPointer("in_array", &in_array_);
 //    other.configuration().updateParameterPointer("append_value", &append_value_);
-
-//    widget_ = std::move(other.widget_);
-//    if (widget_)
-//        widget_->setMapping(*this);
-//    other.widget_ = nullptr;
 
 //    return static_cast<JSONDataMapping&>(Configurable::operator=(std::move(other)));
 //}
@@ -244,17 +237,6 @@ void JSONDataMapping::jsonKey(const std::string& json_key)
     if (!json_key_.size())
         active_ = false;
 }
-
-// JSONDataMappingWidget* JSONDataMapping::widget ()
-//{
-//    if (!widget_)
-//    {
-//        widget_.reset(new JSONDataMappingWidget (*this));
-//        traced_assert(widget_);
-//    }
-
-//    return widget_.get(); // needed for qt integration, not pretty
-//}
 
 bool JSONDataMapping::active() const { return active_; }
 

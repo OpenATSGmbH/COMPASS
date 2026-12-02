@@ -53,7 +53,6 @@ Key signals (Qt):
 - `loadingStartedSignal()`, `loadingDoneSignal()` - bracket every load.
 - `loadedDataSignal(map<name, Buffer>, requires_reset)` - fired per-content as each `DBContentReadDBJob` completes; this is what views consume.
 - `insertDoneSignal()`, `dataDeletedSignal()` - mirror inserts and deletions.
-- `dbObjectsChangedSignal()` - DBContents added/removed/reconfigured.
 - `dataSourcesChangedSignal()` - coalesced after an insert that created new sources.
 
 The read path is in [readme_loading.md](readme_loading.md). The insert path is the inverse: each `DBContent::prepareInsert` validates the buffer against its variables, `updateDataSourcesBeforeInsert` registers new (SAC, SIC) tuples in the active context, then `finalizeInsert` hands the buffer to the DB worker.

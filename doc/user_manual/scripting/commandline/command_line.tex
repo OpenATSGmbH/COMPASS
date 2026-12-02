@@ -97,8 +97,6 @@ Allowed options:
                                         true,"filter_modec_max":
                                         50000.0,"filter_modec_min": -10000.0}''
                                         (including one pair of single quotes)
-  --import_json arg                     imports a JSON file with the given
-                                        filename, e.g. '/data/file1.json'
   --import_gps_trail arg                imports a GPS trail NMEA file with the
                                         given filename, e.g. '/data/file2.txt'
   --import_gps_parameters arg           GPS trail import parameters as JSON
@@ -315,10 +313,6 @@ Please note that the naming must be exactly as in the GUI, otherwise the applica
 
 When an Import ASTERIX task is started the given configuration overrides are applied, provided as a JSON string. This is the same set of parameters used by the 'config' argument of the ASTERIX import runtime commands; the available parameters, their units, and examples are described in \nameref{sec:rtcommand_asterix_import_config}.
 
-
-\subsubsection{-{}-import\_json filename}
-
-After a database was opened, adds the supplied filename and starts an import using the task described in \nameref{sec:ui_import_json}.
 
 \subsubsection{-{}-import\_gps\_trail filename}
 

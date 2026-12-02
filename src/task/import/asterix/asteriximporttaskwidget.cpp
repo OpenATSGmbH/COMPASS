@@ -29,6 +29,8 @@
 #include "timeconv.h"
 #include "files.h"
 
+#include <jasterix/jasterix.h>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
@@ -317,6 +319,16 @@ void ASTERIXImportTaskWidget::addParserSlot()
                << dbcontent_name;
 
         std::shared_ptr<ASTERIXJSONParsingSchema> current = task_.schema();
+
+        if (!task_.jASTERIX()->hasCategory(cat))
+        {
+            QMessageBox m_warning(QMessageBox::Warning, "ASTERIX JSON Parser Adding Failed",
+                                  "ASTERIX category " + QString::number(cat) + " is not known.",
+                                  QMessageBox::Ok, this);
+
+            m_warning.exec();
+            return;
+        }
 
         if (current->hasObjectParser(cat))
         {

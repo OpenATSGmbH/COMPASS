@@ -92,7 +92,6 @@ void init_commands(rtcommand::RTCommandRegistry& registry,
     registry.registerCommand<main_window::RTCommandImportASTERIXNetworkPause>(root);
     registry.registerCommand<main_window::RTCommandImportASTERIXNetworkResume>(root);
 
-    registry.registerCommand<main_window::RTCommandImportJSONFile>(root);
     registry.registerCommand<main_window::RTCommandImportGPSTrail>(root);
     registry.registerCommand<main_window::RTCommandImportSectorsJSON>(root);
     registry.registerCommand<main_window::RTCommandCalculateRadarPlotPositions>(root);

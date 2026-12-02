@@ -24,8 +24,12 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QGridLayout>
+#include <QIntValidator>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
+
+#include <limits>
 
 namespace dbContent
 {
@@ -41,7 +45,9 @@ class SelectDBContentDialog : public QDialog
 
         QVBoxLayout* main_layout = new QVBoxLayout();
 
-        cat_edit_ = new QLineEdit("Category"); // TODO validate to uint´
+        cat_edit_ = new QLineEdit();
+        cat_edit_->setPlaceholderText("Category");
+        cat_edit_->setValidator(new QIntValidator(0, std::numeric_limits<int>::max(), cat_edit_));
         main_layout->addWidget(cat_edit_);
 
         object_box_ = new DBContentComboBox(dbcont_man, false, false);
@@ -51,6 +57,12 @@ class SelectDBContentDialog : public QDialog
             new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
         connect(button_box, SIGNAL(accepted()), this, SLOT(accept()));
         connect(button_box, SIGNAL(rejected()), this, SLOT(reject()));
+
+        // ok only with a category
+        QPushButton* ok_button = button_box->button(QDialogButtonBox::Ok);
+        ok_button->setEnabled(false);
+        connect(cat_edit_, &QLineEdit::textChanged,
+                [ ok_button ] (const QString& text) { ok_button->setEnabled(!text.isEmpty()); });
 
         main_layout->addWidget(button_box);
 

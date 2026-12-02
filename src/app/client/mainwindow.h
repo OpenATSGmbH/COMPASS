@@ -38,7 +38,6 @@ class QTimer;
 
 class DBSelectionWidget;
 class DBSchemaManagerWidget;
-class DBContentManagerWidget;
 class MainLoadWidget;
 class ToolBox;
 class ViewDeck;
@@ -79,7 +78,6 @@ public slots:
     void importAsterixFromNetworkSlot();
     void importAsterixFromPCAPSlot();
     void importAsterixFromJSONSlot();
-    void importJSONRecordingSlot();
 
     void importGPSTrailSlot();
 

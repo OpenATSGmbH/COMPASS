@@ -7,7 +7,6 @@ target_sources(compass_core
     PUBLIC
         "${CMAKE_CURRENT_LIST_DIR}/representation.h"
         "${CMAKE_CURRENT_LIST_DIR}/variable.h"
-        "${CMAKE_CURRENT_LIST_DIR}/variablewidget.h"
         "${CMAKE_CURRENT_LIST_DIR}/variableset.h"
         "${CMAKE_CURRENT_LIST_DIR}/variableorderedset.h"
         "${CMAKE_CURRENT_LIST_DIR}/variableorderedsetwidget.h"
@@ -22,12 +21,10 @@ target_sources(compass_core
         "${CMAKE_CURRENT_LIST_DIR}/selectionfiller.h"
         "${CMAKE_CURRENT_LIST_DIR}/calculationplan.h"
         "${CMAKE_CURRENT_LIST_DIR}/calculationfunctions.h"
-        "${CMAKE_CURRENT_LIST_DIR}/metavariablewidget.h"
         "${CMAKE_CURRENT_LIST_DIR}/metavariabledetailwidget.h"
     PRIVATE
         "${CMAKE_CURRENT_LIST_DIR}/representation.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/variable.cpp"
-        "${CMAKE_CURRENT_LIST_DIR}/variablewidget.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/variableset.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/variableorderedset.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/variableorderedsetwidget.cpp"
@@ -41,7 +38,6 @@ target_sources(compass_core
         "${CMAKE_CURRENT_LIST_DIR}/selectionfiller.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/calculationplan.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/calculationfunctions.cpp"
-        "${CMAKE_CURRENT_LIST_DIR}/metavariablewidget.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/metavariabledetailwidget.cpp"
 )
 

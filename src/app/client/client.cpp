@@ -237,8 +237,6 @@ Client::Client(int& argc,
          " (including one pair of single quotes)")
         ("import_asterix_parameters", po::value<std::string>(&import_asterix_parameters_),
          "ASTERIX import parameters as JSON string, e.g. ''{\"filter_modec_active\": true,\"filter_modec_max\": 50000.0,\"filter_modec_min\": -10000.0}'' (including one pair of single quotes)")
-        ("import_json", po::value<std::string>(&import_json_filename_),
-         "imports a JSON file with the given filename, e.g. '/data/file1.json'")
         ("import_gps_trail", po::value<std::string>(&import_gps_trail_filename_),
          "imports a GPS trail NMEA file with the given filename, e.g. '/data/file2.txt'")
         ("import_gps_parameters", po::value<std::string>(&import_gps_parameters_),
@@ -363,12 +361,6 @@ Client::Client(int& argc,
 
     //    if (quit_requested_)
     //        return;
-
-    //    if (import_json_filename.size() && !import_json_schema.size())
-    //    {
-    //        loginf << "schema name must be set for JSON import";
-    //        return;
-    //    }
 
 }
 
@@ -728,9 +720,6 @@ bool Client::run ()
 
             rt_man.addCommandFromConsole(cmd);
         }
-
-        if (import_json_filename_.size())
-            rt_man.addCommandFromConsole("import_json " + import_json_filename_);
 
         if (import_gps_trail_filename_.size())
         {

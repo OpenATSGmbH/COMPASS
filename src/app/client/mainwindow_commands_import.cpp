@@ -24,7 +24,6 @@
 #include "viewpointsimporttask.h"
 #include "asteriximporttask.h"
 #include "asterixnetworkreplaysender.h"
-#include "jsonimporttask.h"
 #include "gpstrailimporttask.h"
 #include "viewpointsimporttask.h"
 #include "logger.h"
@@ -1337,78 +1336,6 @@ bool RTCommandImportASTERIXNetworkResume::run_impl()
 
     return true;
 }
-
-// import json
-RTCommandImportJSONFile::RTCommandImportJSONFile(CompassRoot& root)
-    : rtcommand::RTCommand()
-    , root_(root)
-{
-    condition.setSignal("compass.taskmanager.jsonimporttask.doneSignal", -1);  // think about max duration
-}
-
-rtcommand::IsValid  RTCommandImportJSONFile::valid() const
-{
-    CHECK_RTCOMMAND_INVALID_CONDITION(!filename_.size(), "Filename empty")
-    CHECK_RTCOMMAND_INVALID_CONDITION(!Files::fileExists(filename_), string("File '")+filename_+"' does not exist")
-
-    return RTCommand::valid();
-}
-
-bool RTCommandImportJSONFile::run_impl()
-{
-    if (!filename_.size())
-    {
-        setResultMessage("Filename empty");
-        return false;
-    }
-
-    if (!Files::fileExists(filename_))
-    {
-        setResultMessage("File '"+filename_+"' does not exist");
-        return false;
-    }
-
-    if (!root_.compass().dbOpened())
-    {
-        setResultMessage("Database not opened");
-        return false;
-    }
-
-    if (root_.compass().appState().appMode() != AppMode::Offline) // to be sure
-    {
-        setResultMessage("Wrong application mode "+root_.compass().appState().appModeStr());
-        return false;
-    }
-
-    JSONImportTask& import_task = root_.taskManager().jsonImporterTask();
-
-    import_task.importFilename(filename_);
-
-    if (!import_task.canRun())
-    {
-        setResultMessage("JSON import task can not be run");
-        return false;
-    }
-
-    import_task.allowUserInteractions(false);
-    import_task.run();
-
-    return true;
-}
-
-void RTCommandImportJSONFile::collectOptions_impl(OptionsDescription& options,
-                                                  PosOptionsDescription& positional)
-{
-    ADD_RTCOMMAND_OPTIONS(options)
-    ("filename,f", po::value<std::string>()->required(), "given filename, e.g. '/data/file1.json'");
-
-    ADD_RTCOMMAND_POS_OPTION(positional, "filename") // give position
-}
-
-void RTCommandImportJSONFile::assignVariables_impl(const VariablesMap& variables)
-    {
-        RTCOMMAND_GET_VAR_OR_THROW(variables, "filename", std::string, filename_)
-    }
 
 // import gps trail
 RTCommandImportGPSTrail::RTCommandImportGPSTrail(CompassRoot& root)

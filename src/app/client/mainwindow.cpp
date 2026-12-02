@@ -60,8 +60,6 @@
 
 #include "asteriximporttask.h"
 #include "asteriximporttaskdialog.h"
-#include "jsonimporttask.h"
-#include "jsonimporttaskdialog.h"
 
 #include "radarplotpositioncalculatortask.h"
 #include "radarplotpositioncalculatortaskdialog.h"
@@ -409,12 +407,6 @@ void MainWindow::createMenus ()
     import_ast_net_action->setToolTip("Import ASTERIX From Network");
     connect(import_ast_net_action, &QAction::triggered, this, &MainWindow::importAsterixFromNetworkSlot);
     import_menu_->addAction(import_ast_net_action);
-
-    QAction* import_json_file_action = new QAction("&JSON Recording");
-    import_json_file_action->setShortcut(tr("Ctrl+J"));
-    import_json_file_action->setToolTip("Import JSON Recording File");
-    connect(import_json_file_action, &QAction::triggered, this, &MainWindow::importJSONRecordingSlot);
-    import_menu_->addAction(import_json_file_action);
 
     QAction* import_gps_nmea_action = new QAction("&GPS Trail NMEA");
     import_gps_nmea_action->setShortcut(tr("Ctrl+G"));
@@ -1037,24 +1029,6 @@ void MainWindow::importAsterixFromNetworkSlot()
     task.source().setSourceType(ASTERIXImportSource::SourceType::NetASTERIX);
 
     task.runDialog(this);
-}
-
-void MainWindow::importJSONRecordingSlot()
-{
-    string filename = Dialogs::getOpenFileName(
-                          this, "Import JSON File", compass_.appState().lastUsedPath().c_str(),
-                          "JSON Files (*.json *.zip)").toStdString();
-
-    if (filename.size() > 0)
-    {
-        root_.taskManager().jsonImporterTask().importFilename(filename); // also adds
-        compass_.appState().lastUsedPath(Files::getDirectoryFromPath(filename));
-
-        updateMenus();
-
-        root_.taskManager().jsonImporterTask().dialog()->updateSource();
-        root_.taskManager().jsonImporterTask().dialog()->show();
-    }
 }
 
 void MainWindow::importGPSTrailSlot()

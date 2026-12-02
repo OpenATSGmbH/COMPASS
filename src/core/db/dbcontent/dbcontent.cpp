@@ -21,7 +21,6 @@
 #include "dbcontentreaddbjob.h"
 #include "dbinterface.h"
 #include "dbcontent/dbcontentmanager.h"
-#include "dbcontent/dbcontentwidget.h"
 #include "db_context_manager.h"
 #include "number.h"
 #include "dbcontent/variable/variable.h"
@@ -224,26 +223,6 @@ Variable& DBContent::getKeyVariable()
     }
 
     throw runtime_error("DBContent: getKeyVariable: no key variable found");
-}
-
-/**
- */
-DBContentWidget* DBContent::widget()
-{
-    if (!widget_)
-    {
-        widget_.reset(new DBContentWidget(this));
-        traced_assert(widget_);
-    }
-
-    return widget_.get();  // needed for qt integration, not pretty
-}
-
-/**
- */
-void DBContent::closeWidget()
-{
-    widget_ = nullptr;
 }
 
 /**

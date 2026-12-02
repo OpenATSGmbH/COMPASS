@@ -227,25 +227,6 @@ private:
     DECLARE_RTCOMMAND_NOOPTIONS
 };
 
-// import_json
-struct RTCommandImportJSONFile : public rtcommand::RTCommand
-{
-    std::string filename_;
-
-    virtual rtcommand::IsValid valid() const override;
-
-    explicit RTCommandImportJSONFile(CompassRoot& root);
-
-protected:
-    virtual bool run_impl() override;
-
-private:
-    CompassRoot& root_;
-
-    DECLARE_RTCOMMAND(import_json, "imports a JSON file with the given filename, e.g. '/data/file1.json'")
-    DECLARE_RTCOMMAND_OPTIONS
-};
-
 // import_gps
 struct RTCommandImportGPSTrail : public rtcommand::RTCommand
 {

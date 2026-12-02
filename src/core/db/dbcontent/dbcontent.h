@@ -33,7 +33,6 @@
 
 class PropertyList;
 
-class DBContentWidget;
 class Buffer;
 class Job;
 class DBContentReadDBJob;
@@ -180,9 +179,6 @@ public:
     bool hasKeyVariable();
     dbContent::Variable& getKeyVariable();
 
-    DBContentWidget* widget();
-    void closeWidget();
-
     bool existsInDB() const;
 
     std::string dbTableName() const;
@@ -229,6 +225,4 @@ protected:
 
     /// Container with all variables (variable identifier -> variable pointer)
     std::map<std::string, std::unique_ptr<dbContent::Variable>> variables_;
-
-    std::unique_ptr<DBContentWidget> widget_;
 };

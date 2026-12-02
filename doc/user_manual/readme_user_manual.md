@@ -44,7 +44,6 @@ ui/
     ui_import_asterix.tex
     ui_import_asterix_network.tex
     ui_import_pcap.tex
-    ui_import_json.tex
     ui_import_gps.tex
     ui_import_view_points.tex
   config/
@@ -165,7 +164,7 @@ Intro: AppImage (recommended) vs. build from source (no Geographic View).
 Describes the main window layout and all top-level menus. Menus are documented inline (not subfiles) with figure + itemize per menu item:
 
 - **File Menu**: New / Open / Open Recent / Export / Close / Save Config / Quit Without Saving Config / Quit
-- **Import Menu**: ASTERIX Recording / PCAP Network Recording / ASTERIX From Network / JSON Recording / GPS Trail / View Points
+- **Import Menu**: ASTERIX Recording / PCAP Network Recording / ASTERIX From Network / GPS Trail / View Points
 - **Configuration Menu**: Data Sources / FFTs / Meta Variables / Sectors / Licenses / Dark Mode / Refresh Views Automatically
 - **Process Menu**: Radar Plot Positions / ARTAS TR Usage / Reconstruct References / Evaluate
 - **UI Menu**: Reset Views
@@ -300,7 +299,7 @@ Live-mode-specific UI differences: Data Sources tab shows network status per sou
 - `--create_db` / `--open_db`
 - `--import_asterix_file[s]` / `--import_asterix_pcap_file[s]`
 - `--import_asterix_network`
-- `--import_json` / `--import_gps_trail`
+- `--import_gps_trail`
 - `--import_sectors_json` / `--import_data_sources_file`
 - `--set_context`
 - `--calculate_radar_plot_positions` / `--calculate_artas_tr_usage`

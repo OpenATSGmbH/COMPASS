@@ -31,6 +31,7 @@ target_sources(compass_task
         "${CMAKE_CURRENT_LIST_DIR}/asterixjsonparserwidget.h"
         "${CMAKE_CURRENT_LIST_DIR}/asterixjsonparserdetailwidget.h"
         "${CMAKE_CURRENT_LIST_DIR}/asterixjsonparsingschema.h"
+        "${CMAKE_CURRENT_LIST_DIR}/jsondatamapping.h"
         "${CMAKE_CURRENT_LIST_DIR}/asterixpostprocess.h"
     PRIVATE
         "${CMAKE_CURRENT_LIST_DIR}/asteriximporttask.cpp"
@@ -58,5 +59,6 @@ target_sources(compass_task
         "${CMAKE_CURRENT_LIST_DIR}/asterixjsonparserwidget.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/asterixjsonparserdetailwidget.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/asterixjsonparsingschema.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/jsondatamapping.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/asterixpostprocess.cpp"
 )

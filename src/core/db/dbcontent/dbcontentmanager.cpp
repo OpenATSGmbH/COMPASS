@@ -22,7 +22,6 @@
 #include "appstate.h"
 #include "dbinterface.h"
 #include "dbcontent/dbcontent.h"
-#include "dbcontent/dbcontentmanagerwidget.h"
 #include "dbcontent/variable/variable.h"
 #include "dbcontent/variable/variableset.h"
 #include "dbcontent/target/target.h"
@@ -125,8 +124,6 @@ DBContentManager::~DBContentManager()
     dbcontent_.clear();
 
     meta_variables_.clear();
-
-    widget_ = nullptr;
 
     logdbg << "done";
 }
@@ -310,18 +307,6 @@ const DBContent& DBContentManager::dbContent(const std::string& dbcontent_name) 
     traced_assert(dbcontent_.find(dbcontent_name) != dbcontent_.end());
 
     return *dbcontent_.at(dbcontent_name);
-}
-
-/**
- */
-void DBContentManager::deleteDBContent(const std::string& dbcontent_name)
-{
-    logdbg << "name " << dbcontent_name;
-    traced_assert(existsDBContent(dbcontent_name));
-    delete dbcontent_.at(dbcontent_name);
-    dbcontent_.erase(dbcontent_name);
-
-    emit dbObjectsChangedSignal();
 }
 
 /**
@@ -585,19 +570,6 @@ std::string DBContentManager::variableDefinitionInfo(const std::string& var_dbco
         return dbContent(var_dbcontent_name).variable(var_name).info();
 
     return "";
-}
-
-/**
- */
-DBContentManagerWidget* DBContentManager::widget()
-{
-    if (!widget_)
-    {
-        widget_.reset(new DBContentManagerWidget(*this));
-    }
-
-    traced_assert(widget_);
-    return widget_.get();
 }
 
 /**
