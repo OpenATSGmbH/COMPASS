@@ -118,6 +118,9 @@ struct GridDisplayData
     // while the id stays the same.
     std::string                             domain_id;
 
+    size_t                                  count_total    = 0; // records in a grid cell
+    size_t                                  count_selected = 0; // selected records in a grid cell
+
     bool                                    valid = false;   // false: the render widget shows the empty chart
 };
 

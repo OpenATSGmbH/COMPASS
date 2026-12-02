@@ -67,7 +67,7 @@ public:
     /// the screenshot of the widget, size and scale are not used
     bool render(QImage& image, const QSize& size, double scale = 1.0) override;
 
-    void viewInfoJSON(nlohmann::json& info) const override;
+    void viewInfoJSON_impl(nlohmann::json& info) const override;
 
     void resetModels();
     void updateToSelection();
@@ -87,6 +87,9 @@ private:
     bool launchAsyncPrepare();
     void commitLoadedData(const std::map<std::string, view_layer_scan::LayerAgg>& agg,
                           AllBufferTableModel::PreparedData&& prepared);
+
+    /// counts of the rows and of the selected rows from the row data
+    void updateCounts();
 
     TableView&           view_;
     TableViewModel&      model_;

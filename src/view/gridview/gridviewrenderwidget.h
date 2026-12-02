@@ -143,7 +143,7 @@ public:
     static bool zoomActive(const QRectF& data_bounds, const QRectF& axis_ranges);
 
     /// adds the background state, the axis ranges, the content of the chart and the legend
-    void viewInfoJSON(nlohmann::json& info) const override;
+    void viewInfoJSON_impl(nlohmann::json& info) const override;
 
     /// number of decimals of the legend numbers if no other value is known
     static const int LegendDecimalsDefault;

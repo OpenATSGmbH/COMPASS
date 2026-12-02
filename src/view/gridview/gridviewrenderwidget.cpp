@@ -287,6 +287,12 @@ void GridViewRenderWidget::redraw()
 {
     ChartRenderWidget::redraw();
 
+    //the grid shows cells, not records => no selected count from what is drawn
+    if (data_ && data_->valid)
+        setCounts(data_->count_total, data_->count_selected);
+    else
+        resetCounts();
+
     if (imageOnly())
         return;
 
@@ -1095,7 +1101,7 @@ bool GridViewRenderWidget::zoomActive(const QRectF& data_bounds, const QRectF& a
 
 /**
  */
-void GridViewRenderWidget::viewInfoJSON(nlohmann::json& info) const
+void GridViewRenderWidget::viewInfoJSON_impl(nlohmann::json& info) const
 {
     //background map: available for longitude / latitude grids, active if also switched on
     info[ "background_available" ] = background_.available();
@@ -1160,4 +1166,20 @@ void GridViewRenderWidget::viewInfoJSON(nlohmann::json& info) const
         legend_entries.push_back(entry.second);
 
     info[ "legend_entries" ] = legend_entries;
+
+    //the selected cells of the drawn grid
+    size_t selected_cells         = 0;
+    size_t selected_cells_partial = 0;
+
+    if (data_ && data_->valid && data_->layer.has_value() && data_->layer->hasFlags())
+    {
+        const auto& flags = data_->layer->flags;
+
+        selected_cells         = (size_t)flags.unaryExpr([ ] (int f) { return (f & grid2d::CellFlags::CellSelected) != 0; }).count();
+        selected_cells_partial = (size_t)flags.unaryExpr([ ] (int f) { return (f & grid2d::CellFlags::CellSelected) != 0 &&
+                                                                               (f & grid2d::CellFlags::CellSelectedPartially) != 0; }).count();
+    }
+
+    info[ "selected_cells"         ] = selected_cells;
+    info[ "selected_cells_partial" ] = selected_cells_partial;
 }

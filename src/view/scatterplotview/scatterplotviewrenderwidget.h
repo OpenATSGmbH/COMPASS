@@ -79,16 +79,18 @@ public:
     /// The axis ranges of the chart, as a rectangle in chart coordinates. No value without a chart.
     boost::optional<QRectF> axisRanges() const;
 
-    /// adds the axis ranges and the content of the chart as "chart"
-    void viewInfoJSON(nlohmann::json& info) const override;
-
 protected:
     std::unique_ptr<ChartView> createChartView(bool& has_content) override;
     void finishChartView(ChartView& chart_view) override;
 
+    /// adds the axis ranges and the content of the chart as "chart"
+    void viewInfoJSON_impl(nlohmann::json& info) const override;
+
 private:
     /// decides if the chart that is built next keeps the axis ranges of the chart in the widget
     void captureAxisRanges();
+    /// counts of the display data, the selected points of the chart if it draws them as a series
+    void updateCounts();
 
     std::shared_ptr<const ScatterPlotDisplayData> data_;
     ScatterPlotRenderOptions                      options_;

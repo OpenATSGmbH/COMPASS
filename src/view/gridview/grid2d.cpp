@@ -150,9 +150,11 @@ void Grid2D::clear()
     n_cells_y_ = 0;
     n_cells_   = 0;
 
-    num_added_ = 0;
-    num_oor_   = 0;
-    num_inf_   = 0;
+    num_added_              = 0;
+    num_oor_                = 0;
+    num_inf_                = 0;
+    num_in_grid_            = 0;
+    num_selected_positions_ = 0;
 }
 
 /**
@@ -167,10 +169,12 @@ void Grid2D::reset()
     layers_[ IndexMax        ].setConstant(std::numeric_limits<double>::lowest());
 
     flags_.setConstant(0);
- 
-    num_added_ = 0;
-    num_oor_   = 0;
-    num_inf_   = 0;
+
+    num_added_              = 0;
+    num_oor_                = 0;
+    num_inf_                = 0;
+    num_in_grid_            = 0;
+    num_selected_positions_ = 0;
 }
 
 /**
@@ -233,7 +237,9 @@ bool Grid2D::select(double x, double y, bool ok, bool partially)
     {
         select(idx_x, idx_y, ok);
 
-        if (!ok)
+        if (ok)
+            ++num_selected_positions_;
+        else
             setFlags(idx_x, idx_y, grid2d::CellFlags::CellSelectedPartially, false);
     }
     else if (selected || !ok)
@@ -485,6 +491,8 @@ Grid2D::IndexError Grid2D::checkAdd(size_t& idx_x, size_t& idx_y, double x, doub
 
     if (err != IndexError::NoError)
         return err;
+
+    ++num_in_grid_;
 
     if (!std::isfinite(v))
     {

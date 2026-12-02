@@ -524,6 +524,48 @@ void ScatterPlotViewRenderWidget::redraw()
     ChartRenderWidget::redraw();
 
     drawn_domain_id_ = data_ ? data_->domain_id : std::string();
+
+    updateCounts();
+}
+
+/**
+ * Notice: only with OpenGL the chart holds the points as series, else the points item draws the
+ * display data and the selected count of the display data is used.
+ */
+void ScatterPlotViewRenderWidget::updateCounts()
+{
+    if (!data_ || !data_->valid)
+    {
+        resetCounts();
+        return;
+    }
+
+    const auto& data_series = data_->series.dataSeries();
+
+    auto selected_it = data_series.find(ScatterPlotDisplayData::SelectedSeriesName);
+
+    const size_t selected = selected_it != data_series.end() ? selected_it->second.scatter_series.numPoints() : 0;
+
+    boost::optional<size_t> selected_display;
+
+    //an image only widget keeps the chart of before
+    if (options_.use_opengl && !imageOnly() && chartView())
+    {
+        selected_display = 0;
+
+        const QString selected_name = QString::fromStdString(ScatterPlotDisplayData::SelectedSeriesName);
+
+        for (auto s : chartView()->chart()->series())
+        {
+            auto scatter_series = dynamic_cast<QScatterSeries*>(s);
+            if (!scatter_series || scatter_series->name() != selected_name)
+                continue;
+
+            selected_display = selected_display.value() + (size_t)scatter_series->count();
+        }
+    }
+
+    setCounts(data_->series.numPoints(true), selected, selected_display);
 }
 
 /**
@@ -663,7 +705,7 @@ void ScatterPlotViewRenderWidget::finishChartView(ChartView& chart_view)
 
 /**
  */
-void ScatterPlotViewRenderWidget::viewInfoJSON(nlohmann::json& info) const
+void ScatterPlotViewRenderWidget::viewInfoJSON_impl(nlohmann::json& info) const
 {
     auto chart_view = chartView();
     if (!chart_view)

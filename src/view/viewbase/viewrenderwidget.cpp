@@ -18,6 +18,8 @@
 #include "viewrenderwidget.h"
 #include "viewtoolswitcher.h"
 
+#include "json.hpp"
+
 #include <QAbstractScrollArea>
 #include <QEvent>
 #include <QHBoxLayout>
@@ -227,4 +229,38 @@ void ViewRenderWidget::setNarrowMargins(bool narrow)
 void ViewRenderWidget::resetDrawState()
 {
     draw_state_ = RenderState::NotDrawn;
+}
+
+/**
+ */
+void ViewRenderWidget::setCounts(size_t total,
+                                 size_t selected,
+                                 const boost::optional<size_t>& selected_display)
+{
+    count_total_               = total;
+    count_selected_            = selected;
+    count_selected_display_    = selected_display.has_value() ? selected_display.value() : selected;
+    selected_display_measured_ = selected_display.has_value();
+}
+
+/**
+ */
+void ViewRenderWidget::resetCounts()
+{
+    setCounts(0, 0);
+}
+
+/**
+ */
+void ViewRenderWidget::viewInfoJSON(nlohmann::json& info) const
+{
+    nlohmann::json counts;
+    counts[ "total"                     ] = count_total_;
+    counts[ "selected"                  ] = count_selected_;
+    counts[ "selected_display"          ] = count_selected_display_;
+    counts[ "selected_display_measured" ] = selected_display_measured_;
+
+    info[ "display_counts" ] = counts;
+
+    viewInfoJSON_impl(info);
 }

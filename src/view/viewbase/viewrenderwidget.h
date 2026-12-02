@@ -89,7 +89,13 @@ public:
     /// The display stays, but does not count as drawn. For the display a view shows before its first load.
     void resetDrawState();
 
-    virtual void viewInfoJSON(nlohmann::json& info) const {}
+    /// adds the display counts as "display_counts", then the information of the derived class
+    void viewInfoJSON(nlohmann::json& info) const;
+
+    size_t countTotal() const { return count_total_; }
+    size_t countSelected() const { return count_selected_; }
+    size_t countSelectedDisplay() const { return count_selected_display_; }
+    bool selectedDisplayMeasured() const { return selected_display_measured_; }
 
 protected:
     enum class RenderState
@@ -100,6 +106,16 @@ protected:
     };
 
     void setDrawState(RenderState state) { draw_state_ = state; }
+
+    /// Counts of the display, set by the derived class whenever its display changes.
+    /// selected_display: counted from what is drawn, if not available the count of the display data is used.
+    void setCounts(size_t total,
+                   size_t selected,
+                   const boost::optional<size_t>& selected_display = boost::optional<size_t>());
+    void resetCounts();
+
+    /// view specific information of the derived class
+    virtual void viewInfoJSON_impl(nlohmann::json& info) const {}
 
     /// the layout of the widget, the derived class adds its display to it
     QBoxLayout* contentLayout() { return content_layout_; }
@@ -128,4 +144,9 @@ private:
     bool                    wheel_ignored_  = false;
     bool                    narrow_margins_ = false;
     bool                    image_only_     = false;
+
+    size_t count_total_               = 0;     // records shown by the display
+    size_t count_selected_            = 0;     // selected records in the display data
+    size_t count_selected_display_    = 0;     // selected records counted from what is drawn, else count_selected_
+    bool   selected_display_measured_ = false; // count_selected_display_ was counted from what is drawn
 };

@@ -57,8 +57,7 @@ public:
     /// No value if the rectangle covers no bin center or the chart has no bins.
     boost::optional<std::pair<unsigned int, unsigned int>> binRange(const QRectF& chart_rect) const;
 
-    /// adds the content of the chart as "chart"
-    void viewInfoJSON(nlohmann::json& info) const override;
+    void redraw() override;
 
     static const QString  YAxisLabel;
     static constexpr int  LabelAngleX      = 85;
@@ -67,8 +66,13 @@ public:
 protected:
     std::unique_ptr<ChartView> createChartView(bool& has_content) override;
 
+    /// adds the content of the chart as "chart"
+    void viewInfoJSON_impl(nlohmann::json& info) const override;
+
 private:
     unsigned int numStandardBins() const;
+    /// counts of the display data, the selected records of the bar set of the selected series in the chart
+    void updateCounts();
 
     std::shared_ptr<const HistogramDisplayData> data_;
     HistogramRenderOptions                      options_;

@@ -745,6 +745,7 @@ nlohmann::json ViewWidget::dataInfoJSON() const
     info[ "drawn"               ] = isDrawn();
     info[ "drawn_content"       ] = isContentDrawn();
     info[ "has_visible_content" ] = hasVisibleContent();
+    info[ "processing_pending"  ] = model_->hasPendingProcessing(); // e.g. the recompute of a selection change
 
     const auto& buffers = model_->viewData();
 

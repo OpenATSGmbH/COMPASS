@@ -251,6 +251,55 @@ TEST_CASE("histogram chart shows the series of the display data", "[view][histog
     }
 }
 
+TEST_CASE("histogram display counts follow the display data and the drawn selection", "[view][histogram][histogramrender]")
+{
+    HistogramViewRenderWidget render_widget;
+
+    //series0: 1 + 2 + 3 + null 1, series1: 2 + 4 + 6 + null 1
+    auto data = makeData(2, 3, true);
+
+    RawHistogramCollection::DataSeries selected;
+    selected.name     = "Selected (4)";
+    selected.selected = true;
+    selected.histogram.addBin(RawHistogramBin(1, "bin0"));
+    selected.histogram.addBin(RawHistogramBin(0, "bin1"));
+    selected.histogram.addBin(RawHistogramBin(2, "bin2"));
+    selected.histogram.addBin(RawHistogramBin(1, "NULL", RawHistogramBin::Tag::NullValues));
+
+    data->histogram.addDataSeries(selected);
+
+    //a zero count is drawn as a tiny value on a log scale
+    for (bool use_log_scale : { false, true })
+    {
+        INFO("log scale " << use_log_scale);
+
+        render_widget.setDisplayData(data, options(use_log_scale));
+
+        CHECK(render_widget.countTotal() == 24);
+        CHECK(render_widget.countSelected() == 4);
+        CHECK(render_widget.countSelectedDisplay() == 4);
+        CHECK(render_widget.selectedDisplayMeasured());
+    }
+
+    SECTION("without a chart the selected count of the display data is used")
+    {
+        render_widget.setImageOnly(true);
+        render_widget.setDisplayData(data, {});
+
+        CHECK(render_widget.countSelectedDisplay() == 4);
+        CHECK(!render_widget.selectedDisplayMeasured());
+    }
+
+    SECTION("invalid display data has no counts")
+    {
+        render_widget.setDisplayData(std::make_shared<HistogramDisplayData>(), {});
+
+        CHECK(render_widget.countTotal() == 0);
+        CHECK(render_widget.countSelected() == 0);
+        CHECK(render_widget.countSelectedDisplay() == 0);
+    }
+}
+
 TEST_CASE("histogram chart shows bin labels, title and axis labels", "[view][histogram][histogramrender]")
 {
     HistogramViewRenderWidget render_widget;

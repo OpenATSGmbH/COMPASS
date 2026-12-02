@@ -96,9 +96,10 @@ class RawHistogramCollection
 public:
     struct DataSeries
     {
-        RawHistogram histogram; // raw histogram
-        std::string  name;      // series name (used in plot legend)
-        QColor       color;     // series color
+        RawHistogram histogram;        // raw histogram
+        std::string  name;             // series name (used in plot legend)
+        QColor       color;            // series color
+        bool         selected = false; // series of the selected records, not serialized
     };
 
     RawHistogramCollection();

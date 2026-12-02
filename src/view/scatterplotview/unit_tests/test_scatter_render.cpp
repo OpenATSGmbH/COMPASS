@@ -1653,14 +1653,83 @@ TEST_CASE("scatter view info lists the chart content", "[view][scatterplot][scat
     }
 }
 
-TEST_CASE("scatter view info without a chart adds nothing", "[view][scatterplot][scatterrender]")
+TEST_CASE("scatter display counts follow the display data and the drawn selection", "[view][scatterplot][scatterrender]")
+{
+    ScatterPlotViewRenderWidget render_widget;
+
+    auto data = std::make_shared<ScatterPlotDisplayData>();
+    addSeries(*data, "Alpha", Red, { { 0.0, 0.0 }, { 100.0, 100.0 } });
+    addSeries(*data, "Beta", Blue, { { 50.0, 50.0 } });
+    addSeries(*data, ScatterPlotDisplayData::SelectedSeriesName, Yellow, { { 25.0, 25.0 }, { 75.0, 75.0 } });
+    finish(*data);
+
+    SECTION("with OpenGL the selected points are counted in the chart")
+    {
+        render_widget.setDisplayData(data, viewOptions());
+
+        CHECK(render_widget.countTotal() == 5);
+        CHECK(render_widget.countSelected() == 2);
+        CHECK(render_widget.countSelectedDisplay() == 2);
+        CHECK(render_widget.selectedDisplayMeasured());
+
+        nlohmann::json info;
+        render_widget.viewInfoJSON(info);
+
+        CHECK(info[ "display_counts" ][ "total"                     ] == 5);
+        CHECK(info[ "display_counts" ][ "selected"                  ] == 2);
+        CHECK(info[ "display_counts" ][ "selected_display"          ] == 2);
+        CHECK(info[ "display_counts" ][ "selected_display_measured" ] == true);
+    }
+
+    SECTION("a hidden series is not shown, a hidden selection is not drawn")
+    {
+        data->series.dataSeries().at("Beta").visible = false;
+        data->series.dataSeries().at(ScatterPlotDisplayData::SelectedSeriesName).visible = false;
+
+        render_widget.setDisplayData(data, viewOptions());
+
+        CHECK(render_widget.countTotal() == 2);
+        CHECK(render_widget.countSelected() == 2);
+        CHECK(render_widget.countSelectedDisplay() == 0);
+        CHECK(render_widget.selectedDisplayMeasured());
+    }
+
+    SECTION("without OpenGL the selected count of the display data is used")
+    {
+        render_widget.setDisplayData(data, imageOptions());
+
+        CHECK(render_widget.countTotal() == 5);
+        CHECK(render_widget.countSelected() == 2);
+        CHECK(render_widget.countSelectedDisplay() == 2);
+        CHECK(!render_widget.selectedDisplayMeasured());
+    }
+
+    SECTION("clear resets the counts")
+    {
+        render_widget.setDisplayData(data, viewOptions());
+        render_widget.clear();
+
+        CHECK(render_widget.countTotal() == 0);
+        CHECK(render_widget.countSelected() == 0);
+        CHECK(render_widget.countSelectedDisplay() == 0);
+        CHECK(!render_widget.selectedDisplayMeasured());
+    }
+}
+
+TEST_CASE("scatter view info without a chart adds only zero display counts", "[view][scatterplot][scatterrender]")
 {
     ScatterPlotViewRenderWidget render_widget;
 
     nlohmann::json info;
     render_widget.viewInfoJSON(info);
 
-    CHECK(info.is_null());
+    REQUIRE(info.size() == 1);
+
+    const auto& counts = info[ "display_counts" ];
+    CHECK(counts[ "total"                     ] == 0);
+    CHECK(counts[ "selected"                  ] == 0);
+    CHECK(counts[ "selected_display"          ] == 0);
+    CHECK(counts[ "selected_display_measured" ] == false);
 }
 
 // Not run by default. Writes images of scatterplot charts into the directory in COMPASS_TEST_IMAGE_DIR.

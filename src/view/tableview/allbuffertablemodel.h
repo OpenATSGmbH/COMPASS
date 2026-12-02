@@ -106,6 +106,8 @@ class AllBufferTableModel : public BaseBufferTableModel
     void rebuild() override;
 
     std::vector<std::pair<int,int>> getSelectedRows(); // contiguous [first,last] runs of selected rows
+    /// number of rows with a selected record, from the row data
+    size_t numSelectedRows() const;
 
     /// Number of non-null cells per data column over the shown rows, one typed pass per
     /// column and data content. Feeds the view info of the runtime commands.

@@ -104,6 +104,8 @@ public:
     size_t numAdded() const { return num_added_; }
     size_t numOutOfRange() const { return num_oor_; }
     size_t numInf() const { return num_inf_; }
+    size_t numInGrid() const { return num_in_grid_; }
+    size_t numSelectedPositions() const { return num_selected_positions_; }
 
     static const double InvalidValue;
 
@@ -160,9 +162,11 @@ private:
     double cell_size_x_inv_ = 1.0;
     double cell_size_y_inv_ = 1.0;
 
-    size_t num_added_   = 0;
-    size_t num_oor_     = 0;
-    size_t num_inf_     = 0;
+    size_t num_added_              = 0;
+    size_t num_oor_                = 0;
+    size_t num_inf_                = 0;
+    size_t num_in_grid_            = 0; // values added at a position inside a cell, finite or not
+    size_t num_selected_positions_ = 0; // positions selected inside a cell (select() of a position)
 
     RasterReference ref_;
 

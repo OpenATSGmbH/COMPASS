@@ -794,6 +794,12 @@ void GridViewModel::publishGrid()
     data->layer = grid_layer_;
     data->valid = grid_layer_.has_value() && variablesOk();
 
+    if (grid_)
+    {
+        data->count_total    = grid_->numInGrid();
+        data->count_selected = grid_->numSelectedPositions();
+    }
+
     publish(data);
 }
 

@@ -139,6 +139,52 @@ TEST_CASE("Grid2D selection of positions", "[grid2d]")
     }
 }
 
+TEST_CASE("Grid2D counts the positions in a cell and the selected positions", "[grid2d]")
+{
+    Grid2D grid;
+    createGrid(grid);
+
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+
+    //in a cell, with and without a finite value
+    grid.addValue(0.5, 10.5, 1.0);
+    grid.addValue(0.5, 10.5, 2.0);
+    grid.addValue(1.5, 11.5, nan);
+
+    //outside the grid or without a position
+    grid.addValue(-0.5, 10.5, 1.0);
+    grid.addValue(nan, 10.5, 1.0);
+
+    CHECK(grid.numAdded() == 2);
+    CHECK(grid.numInGrid() == 3);
+
+    //two selected records in one cell, unselecting and selecting partially are no selected positions
+    CHECK(grid.select(0.5, 10.5, true));
+    CHECK(grid.select(0.5, 10.5, true));
+    CHECK(grid.select(1.5, 11.5, true, true));
+    CHECK(grid.select(2.5, 11.5, false));
+    CHECK(!grid.select(-0.5, 10.5, true));
+
+    CHECK(grid.numSelectedPositions() == 2);
+    CHECK(numSelected(grid) == 1);
+
+    SECTION("a reset clears the counts")
+    {
+        grid.reset();
+
+        CHECK(grid.numInGrid() == 0);
+        CHECK(grid.numSelectedPositions() == 0);
+    }
+
+    SECTION("a new grid clears the counts")
+    {
+        createGrid(grid);
+
+        CHECK(grid.numInGrid() == 0);
+        CHECK(grid.numSelectedPositions() == 0);
+    }
+}
+
 TEST_CASE("Grid2D cell bounds of a rectangle", "[grid2d]")
 {
     Grid2D grid;

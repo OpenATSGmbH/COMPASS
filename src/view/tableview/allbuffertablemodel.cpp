@@ -1015,3 +1015,34 @@ std::vector<std::pair<int,int>> AllBufferTableModel::getSelectedRows()
     return ranges;
 }
 
+/**
+ */
+size_t AllBufferTableModel::numSelectedRows() const
+{
+    //selected vector per dbcontent number, looked up once
+    std::map<unsigned int, const NullableVector<bool>*> selected_vecs;
+
+    for (const auto& [ dbcont_num, dbcontent_name ] : number_to_dbcont_)
+    {
+        auto buf_it = buffers_.find(dbcontent_name);
+        if (buf_it == buffers_.end())
+            continue;
+
+        traced_assert(buf_it->second->has<bool>(dbcontent_vars::selected_var_.name()));
+        selected_vecs[ dbcont_num ] = &buf_it->second->get<bool>(dbcontent_vars::selected_var_.name());
+    }
+
+    size_t count = 0;
+
+    for (const auto& [ dbcont_num, buffer_index ] : row_indexes_)
+    {
+        traced_assert(selected_vecs.count(dbcont_num) == 1);
+        const auto* selected_vec = selected_vecs.at(dbcont_num);
+
+        if (!selected_vec->isNull(buffer_index) && selected_vec->get(buffer_index))
+            ++count;
+    }
+
+    return count;
+}
+

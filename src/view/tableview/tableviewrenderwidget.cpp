@@ -61,6 +61,21 @@ TableViewRenderWidget::TableViewRenderWidget(TableView& view, TableViewModel& mo
     contentLayout()->addWidget(all_buffer_table_widget_);
     connect(all_buffer_table_widget_, &AllBufferTableWidget::exportDoneSignal, this,
             &TableViewRenderWidget::exportDoneSlot);
+
+    //the counts follow the rows and the check boxes of the table model, whichever flow changes them
+    auto* table_model = all_buffer_table_widget_->allBufferTableModel();
+    traced_assert(table_model);
+
+    auto checkStateChanged = [ this ] (const QModelIndex& /*top_left*/,
+                                       const QModelIndex& /*bottom_right*/,
+                                       const QVector<int>& roles)
+    {
+        if (roles.isEmpty() || roles.contains(Qt::CheckStateRole))
+            updateCounts();
+    };
+
+    connect(table_model, &QAbstractItemModel::modelReset, this, &TableViewRenderWidget::updateCounts);
+    connect(table_model, &QAbstractItemModel::dataChanged, this, checkStateChanged);
 }
 
 /**
@@ -135,6 +150,22 @@ void TableViewRenderWidget::clearDataSlot()
 void TableViewRenderWidget::clear()
 {
     setDrawState(RenderState::NotDrawn);
+    resetCounts();
+}
+
+/**
+ * Notice: one pass over all rows, run on every reset of the table model and every check box change.
+ * The check boxes show the same selected flags => no separate count of what is drawn, it would cost
+ * a pass through the Qt model interface per selection change.
+ */
+void TableViewRenderWidget::updateCounts()
+{
+    traced_assert(all_buffer_table_widget_);
+
+    const auto* table_model = all_buffer_table_widget_->allBufferTableModel();
+    traced_assert(table_model);
+
+    setCounts((size_t)table_model->rowCount(), table_model->numSelectedRows());
 }
 
 // Offline the heavy per-redraw work - the layer scan, the row index build and the
@@ -382,7 +413,7 @@ bool TableViewRenderWidget::render(QImage& image, const QSize& /*size*/, double 
     return !image.isNull();
 }
 
-void TableViewRenderWidget::viewInfoJSON(nlohmann::json& info) const
+void TableViewRenderWidget::viewInfoJSON_impl(nlohmann::json& info) const
 {
     nlohmann::json table_infos = nlohmann::json::array();
 

@@ -1160,6 +1160,52 @@ TEST_CASE("grid render widget draws borders and sectors at the pixels of the ima
 // Not run by default. Writes a grid image with its color legend into the directory
 // COMPASS_TEST_IMAGE_DIR. scripts/check_image_display_scaling.py runs it with the display scaling 1 and 2
 // and compares the images.
+TEST_CASE("grid render widget display counts and selected cells", "[view][gridrender]")
+{
+    GridViewRenderWidget widget;
+
+    auto data = makeData({ 0.0, 1.0, 0.0, 1.0 });
+    data->count_total    = 10;
+    data->count_selected = 3;
+
+    data->layer->flags.setZero(1, 4);
+    data->layer->flags(0, 1) = grid2d::CellFlags::CellSelected;
+    data->layer->flags(0, 2) = grid2d::CellFlags::CellSelected | grid2d::CellFlags::CellSelectedPartially;
+
+    widget.setDisplayData(data, GridRenderOptions());
+
+    //the grid draws cells => the selected count of the display data is used
+    CHECK(widget.countTotal() == 10);
+    CHECK(widget.countSelected() == 3);
+    CHECK(widget.countSelectedDisplay() == 3);
+    CHECK(!widget.selectedDisplayMeasured());
+
+    nlohmann::json info;
+    widget.viewInfoJSON(info);
+
+    CHECK(info[ "display_counts" ][ "total"    ] == 10);
+    CHECK(info[ "display_counts" ][ "selected" ] == 3);
+    CHECK(info[ "selected_cells"         ] == 2);
+    CHECK(info[ "selected_cells_partial" ] == 1);
+
+    SECTION("invalid display data has no counts")
+    {
+        data->valid = false;
+        widget.setDisplayData(std::make_shared<GridDisplayData>(*data), GridRenderOptions());
+
+        CHECK(widget.countTotal() == 0);
+        CHECK(widget.countSelected() == 0);
+    }
+
+    SECTION("clear resets the counts")
+    {
+        widget.clear();
+
+        CHECK(widget.countTotal() == 0);
+        CHECK(widget.countSelected() == 0);
+    }
+}
+
 TEST_CASE("grid image for the display scaling check", "[.][displayscaling]")
 {
     const QString dir = qEnvironmentVariable("COMPASS_TEST_IMAGE_DIR");

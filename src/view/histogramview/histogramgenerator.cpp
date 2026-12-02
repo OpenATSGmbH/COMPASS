@@ -60,20 +60,19 @@ void HistogramGenerator::Results::toRaw(RawHistogramCollection& collection,
     {
         const auto& bins0 = content_results.begin()->second.bins;
 
-        std::string name = "Selected (" + std::to_string(selected_count + null_selected_count) + ")";
-
-        QColor color = selection_color;
-
-        RawHistogram h;
+        RawHistogramCollection::DataSeries ds;
+        ds.name     = "Selected (" + std::to_string(selected_count + null_selected_count) + ")";
+        ds.color    = selection_color;
+        ds.selected = true;
 
         size_t idx = 0;
         for (auto bin : selected_counts)
-            h.addBin(RawHistogramBin(bin, bins0[ idx++ ].labels.label));
+            ds.histogram.addBin(RawHistogramBin(bin, bins0[ idx++ ].labels.label));
 
         if (add_null)
-            h.addBin(RawHistogramBin(null_selected_count, NullString, RawHistogramBin::Tag::NullValues));
+            ds.histogram.addBin(RawHistogramBin(null_selected_count, NullString, RawHistogramBin::Tag::NullValues));
 
-        collection.addDataSeries(h, name, color);
+        collection.addDataSeries(ds);
     }
 }
 

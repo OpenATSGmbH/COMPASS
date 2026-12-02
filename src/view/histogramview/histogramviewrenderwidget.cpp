@@ -72,6 +72,77 @@ void HistogramViewRenderWidget::setDisplayData(std::shared_ptr<const HistogramDi
 
 /**
  */
+void HistogramViewRenderWidget::redraw()
+{
+    ChartRenderWidget::redraw();
+
+    updateCounts();
+}
+
+/**
+ * Notice: the bar sets of the chart follow the series of the display data in their order, one set per series.
+ */
+void HistogramViewRenderWidget::updateCounts()
+{
+    if (!data_ || !data_->valid || !data_->histogram.hasData())
+    {
+        resetCounts();
+        return;
+    }
+
+    const auto& data_series = data_->histogram.dataSeries();
+
+    size_t total    = 0;
+    size_t selected = 0;
+
+    for (const auto& ds : data_series)
+    {
+        for (const auto& bin : ds.histogram.getBins())
+        {
+            total += bin.count;
+
+            if (ds.selected)
+                selected += bin.count;
+        }
+    }
+
+    boost::optional<size_t> selected_display;
+
+    //an image only widget keeps the chart of before
+    if (!imageOnly() && chartView())
+    {
+        QStackedBarSeries* bar_series = nullptr;
+        for (auto s : chartView()->chart()->series())
+        {
+            bar_series = dynamic_cast<QStackedBarSeries*>(s);
+            if (bar_series)
+                break;
+        }
+        traced_assert(bar_series);
+
+        const auto bar_sets = bar_series->barSets();
+        traced_assert((size_t)bar_sets.size() == data_series.size());
+
+        //a zero count may be drawn as a tiny value on a log scale => round the sum
+        double sum = 0.0;
+        for (size_t i = 0; i < data_series.size(); ++i)
+        {
+            if (!data_series[ i ].selected)
+                continue;
+
+            const QBarSet* bar_set = bar_sets[ (int)i ];
+            for (int j = 0; j < bar_set->count(); ++j)
+                sum += bar_set->at(j);
+        }
+
+        selected_display = (size_t)std::llround(sum);
+    }
+
+    setCounts(total, selected, selected_display);
+}
+
+/**
+ */
 bool HistogramViewRenderWidget::usesLogScale() const
 {
     if (data_ && data_->histogram.useLogScale().has_value())
@@ -335,7 +406,7 @@ std::unique_ptr<ChartView> HistogramViewRenderWidget::createChartView(bool& has_
 
 /**
  */
-void HistogramViewRenderWidget::viewInfoJSON(nlohmann::json& info) const
+void HistogramViewRenderWidget::viewInfoJSON_impl(nlohmann::json& info) const
 {
     auto chart_view = chartView();
     if (!chart_view)

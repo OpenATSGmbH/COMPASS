@@ -100,6 +100,7 @@ void ChartRenderWidget::clear()
     releaseChartView();
 
     setDrawState(RenderState::NotDrawn);
+    resetCounts();
 }
 
 /**
