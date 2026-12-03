@@ -70,7 +70,6 @@ MetaVariableDetailWidget::MetaVariableDetailWidget(DBContentManager& dbcont_man,
 
     main_layout->addLayout(form_layout);
 
-
     delete_button_ = new QPushButton("Delete");
     connect(delete_button_, &QPushButton::clicked,
             this, &MetaVariableDetailWidget::deleteVariableSlot);
@@ -92,6 +91,8 @@ void MetaVariableDetailWidget::show (MetaVariable& meta_var)
     meta_var_ = &meta_var;
 
     name_edit_->setText(meta_var.name().c_str());
+    name_edit_->setStyleSheet("");
+    name_edit_->setToolTip("");
     name_edit_->setDisabled(false);
     name_edit_->setReadOnly(!expert_mode);
 
@@ -136,19 +137,48 @@ void MetaVariableDetailWidget::clear()
 
 void MetaVariableDetailWidget::nameEditedSlot()
 {
-    if (!has_current_entry_)
-        return;
-
     traced_assert(name_edit_);
 
-    string new_name = name_edit_->text().toStdString();
+    // also emitted when the focus leaves the read only field
+    if (!has_current_entry_ || name_edit_->isReadOnly())
+        return;
+
+    string new_name = name_edit_->text().trimmed().toStdString();
 
     loginf << "name '" << new_name << "'";
 
-    traced_assert(has_current_entry_);
     traced_assert(meta_var_);
 
-    dbcont_man_.renameMetaVariable(meta_var_->name(), new_name);
+    // also called when the focus leaves the unchanged name
+    if (new_name == meta_var_->name())
+    {
+        name_edit_->setStyleSheet("");
+        name_edit_->setToolTip("");
+        return;
+    }
+
+    if (new_name.empty())
+    {
+        name_edit_->setStyleSheet(dbcont_man_.appState().lineEditInvalidStyle());
+        name_edit_->setToolTip("Meta variable name must not be empty");
+        return;
+    }
+
+    if (dbcont_man_.existsMetaVariable(new_name))
+    {
+        name_edit_->setStyleSheet(dbcont_man_.appState().lineEditInvalidStyle());
+        name_edit_->setToolTip(("Meta variable name '" + new_name + "' already in use").c_str());
+        return;
+    }
+
+    name_edit_->setStyleSheet("");
+    name_edit_->setToolTip("");
+
+    const string old_name = meta_var_->name();
+
+    dbcont_man_.renameMetaVariable(old_name, new_name);
+
+    emit metaVariableRenamedSignal(old_name, new_name);
 }
 
 void MetaVariableDetailWidget::variableChangedSlot()
@@ -160,10 +190,23 @@ void MetaVariableDetailWidget::variableChangedSlot()
 
     VariableSelectionWidget* sel_widget = dynamic_cast<VariableSelectionWidget*>(QObject::sender());
     traced_assert(sel_widget);
-    traced_assert(sel_widget->hasVariable());
-
     traced_assert(meta_var_);
-    meta_var_->set(sel_widget->selectedVariable());
+
+    if (sel_widget->hasVariable())
+    {
+        meta_var_->set(sel_widget->selectedVariable());
+    }
+    else
+    {
+        // none selected => the content has no variable anymore
+        const std::string dbcont_name = sel_widget->onlyDBContentName();
+
+        if (meta_var_->existsIn(dbcont_name))
+            meta_var_->removeVariable(dbcont_name);
+    }
+
+    // generated from the sub-variables
+    description_edit_->document()->setPlainText(meta_var_->description().c_str());
 }
 
 void MetaVariableDetailWidget::deleteVariableSlot()
@@ -174,6 +217,11 @@ void MetaVariableDetailWidget::deleteVariableSlot()
     traced_assert(meta_var_);
 
     dbcont_man_.deleteMetaVariable(meta_var_->name());
+
+    // the shown meta variable is gone
+    clear();
+
+    emit metaVariableDeletedSignal();
 }
 
 }

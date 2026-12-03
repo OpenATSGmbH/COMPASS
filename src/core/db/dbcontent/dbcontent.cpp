@@ -163,6 +163,9 @@ void DBContent::renameVariable(const string& old_name, const string& new_name)
 
     traced_assert(!hasVariable(old_name));
     traced_assert(hasVariable(new_name));
+
+    // users of the name follow
+    dbcont_manager_.variableRenamed(variable(new_name), old_name);
 }
 
 /**

@@ -62,7 +62,6 @@ namespace context
 
 namespace dbContent
 {
-    class DBContentEditDialog;
     class Variable;
     class MetaVariable;
     class ReportContent;
@@ -82,8 +81,6 @@ public slots:
     void databaseOpenedSlot();
     void databaseClosedSlot();
 
-    void dbContentEditDialogOKSlot();
-
     void appModeSwitchSlot(AppMode app_mode_previous, AppMode app_mode_current);
 
 signals:
@@ -98,6 +95,11 @@ signals:
 
     // relayed from ViewManager by the composition root, for code below the view layer
     void viewLoadingDoneSignal();
+
+    // a DBContent variable was renamed, for users storing the name (e.g. import mappings)
+    void variableRenamedSignal(const std::string& dbcont_name,
+                               const std::string& old_name,
+                               const std::string& new_name);
 
 public:
     static const std::string ARTASAssociationsCreatedProperty; // DB property, "1" once ARTAS associations were created
@@ -153,6 +155,7 @@ public:
     const std::map<std::string, std::unique_ptr<dbContent::MetaVariable>>& metaVariables() const { return meta_variables_; }
 
     bool usedInMetaVariable(const dbContent::Variable& variable);
+    void variableRenamed(dbContent::Variable& variable, const std::string& old_name); // called by DBContent
 
     /*report contents, see readme_dynamic_dbcontent.md Section 4.3*/
 
@@ -176,7 +179,6 @@ public:
     /// tool tip text of a stored pair, empty if not available
     std::string variableDefinitionInfo(const std::string& var_dbcontent_name,
                                        const std::string& var_name);
-    dbContent::DBContentEditDialog* dbContentEditDialog();
 
     void insertData(std::map<std::string, std::shared_ptr<Buffer>> data);
     bool insertInProgress() const;
@@ -306,7 +308,6 @@ protected:
     std::vector<std::unique_ptr<dbContent::ReportContent>> report_contents_; // in report order
 
     std::unique_ptr<DBContentDataEngine> data_engine_;
-    std::unique_ptr<dbContent::DBContentEditDialog> db_content_edit_dialog_;
     // shared with ViewManager so it cannot be released while a load it started is in flight
     std::shared_ptr<ViewableDataConfig> viewable_data_cfg_;
 };

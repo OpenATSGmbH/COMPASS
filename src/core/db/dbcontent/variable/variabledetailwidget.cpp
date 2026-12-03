@@ -59,7 +59,8 @@ VariableDetailWidget::VariableDetailWidget(DBContentManager& dbcont_man, QWidget
     form_layout->setFormAlignment(Qt::AlignLeft | Qt::AlignTop);
 
     name_edit_ = new QLineEdit();
-    connect(name_edit_, &QLineEdit::textChanged, this, &VariableDetailWidget::nameChangedSlot);
+    // renamed once the editing is finished, the name is used by mappings and meta variables
+    connect(name_edit_, &QLineEdit::editingFinished, this, &VariableDetailWidget::nameEditedSlot);
     form_layout->addRow("Name", name_edit_);
 
     short_name_edit_ = new QLineEdit();
@@ -109,6 +110,8 @@ void VariableDetailWidget::show(Variable& variable)
         QSignalBlocker block(name_edit_);
         name_edit_->setText(variable.name().c_str());
     }
+    name_edit_->setStyleSheet("");
+    name_edit_->setToolTip("");
     name_edit_->setReadOnly(!expert_mode);
     name_edit_->setEnabled(true);
 
@@ -186,15 +189,20 @@ void VariableDetailWidget::clear()
     representation_box_->setEnabled(false);
 }
 
-void VariableDetailWidget::nameChangedSlot(const QString& name)
+void VariableDetailWidget::nameEditedSlot()
 {
-    if (!has_current_entry_)
+    // also emitted when the focus leaves the read only field
+    if (!has_current_entry_ || name_edit_->isReadOnly())
         return;
 
-    string new_name = name.trimmed().toStdString();
+    string new_name = name_edit_->text().trimmed().toStdString();
 
     if (new_name == variable_->name())
+    {
+        name_edit_->setStyleSheet("");
+        name_edit_->setToolTip("");
         return;
+    }
 
     if (!new_name.size())
     {
@@ -214,7 +222,7 @@ void VariableDetailWidget::nameChangedSlot(const QString& name)
 
     variable_->object().renameVariable(string(variable_->name()), new_name);
 
-    string db_column_name = name.toStdString();
+    string db_column_name = new_name;
     std::replace_if(db_column_name.begin(), db_column_name.end(),
                     [](char ch) { return !(isalnum(ch) || ch == '_'); }, '_');
     boost::algorithm::to_lower(db_column_name);

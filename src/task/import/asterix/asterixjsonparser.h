@@ -47,6 +47,11 @@ signals:
     void rowContentChangedSignal(unsigned int row_index); // emitted when something in the index was changed
     void modelRowChanged(unsigned int row_index);
 
+public slots:
+    void dbContentVariableRenamedSlot(const std::string& dbcont_name,
+                                      const std::string& old_name,
+                                      const std::string& new_name);
+
 private:
     using MappingIterator = std::vector<std::unique_ptr<JSONDataMapping>>::iterator;
 

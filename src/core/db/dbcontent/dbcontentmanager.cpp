@@ -38,7 +38,6 @@
 #include "number.h"
 #include "timeconv.h"
 #include "async.h"
-#include "dbcontent/db_content_edit_dialog.h"
 #include "dbcontentdeletedbjob.h"
 #include "dbcontentdataengine.h"
 #include "loadoperation.h"
@@ -427,15 +426,13 @@ MetaVariable& DBContentManager::metaVariable(const std::string& var_name)
 void DBContentManager::renameMetaVariable(const std::string& old_var_name, const std::string& new_var_name)
 {
     traced_assert(existsMetaVariable(old_var_name));
+    traced_assert(!new_var_name.empty());
+    traced_assert(!existsMetaVariable(new_var_name)); // otherwise the emplace below drops the meta variable
 
     std::unique_ptr<dbContent::MetaVariable> meta_var = std::move(meta_variables_.at(old_var_name));
     meta_variables_.erase(old_var_name);
     meta_var->name(new_var_name);
     meta_variables_.emplace(new_var_name, std::move(meta_var));
-
-
-    if (db_content_edit_dialog_)
-        db_content_edit_dialog_->rebuildTree();
 }
 
 /**
@@ -446,9 +443,6 @@ void DBContentManager::deleteMetaVariable(const std::string& var_name)
     traced_assert(existsMetaVariable(var_name));
 
     meta_variables_.erase(var_name);
-
-    if (db_content_edit_dialog_)
-        db_content_edit_dialog_->rebuildTree();
 }
 
 /**
@@ -460,6 +454,23 @@ bool DBContentManager::usedInMetaVariable(const Variable& variable)
             return true;
 
     return false;
+}
+
+/**
+ * The meta variables reference the renamed object and only update their stored name,
+ * other users of the name are notified.
+ */
+void DBContentManager::variableRenamed(Variable& variable, const std::string& old_name)
+{
+    const std::string dbcont_name = variable.dbContentName();
+
+    for (auto& meta_it : meta_variables_)
+    {
+        if (meta_it.second->existsIn(dbcont_name) && &meta_it.second->getFor(dbcont_name) == &variable)
+            meta_it.second->set(variable);
+    }
+
+    emit variableRenamedSignal(dbcont_name, old_name, variable.name());
 }
 
 /**
@@ -651,14 +662,6 @@ void DBContentManager::databaseClosedSlot()
 
     emit associationStatusChangedSignal();
     emit dbContentStatusChanged();
-}
-
-/**
- */
-void DBContentManager::dbContentEditDialogOKSlot()
-{
-    traced_assert(db_content_edit_dialog_);
-    db_content_edit_dialog_->hide();
 }
 
 
@@ -991,22 +994,6 @@ void DBContentManager::addStandardVariables(std::string dbcont_name, dbContent::
 
     if(add_utn_if_available && metaCanGetVariable(dbcont_name, dbcontent_vars::meta_var_utn_))
         read_set.add(metaGetVariable(dbcont_name, dbcontent_vars::meta_var_utn_));
-}
-
-/**
- */
-DBContentEditDialog* DBContentManager::dbContentEditDialog()
-{
-    if (!db_content_edit_dialog_)
-    {
-        db_content_edit_dialog_.reset(new DBContentEditDialog(*this));
-
-        connect(db_content_edit_dialog_.get(), &DBContentEditDialog::okSignal,
-                this, &DBContentManager::dbContentEditDialogOKSlot);
-    }
-
-    traced_assert(db_content_edit_dialog_);
-    return db_content_edit_dialog_.get();
 }
 
 /**

@@ -40,7 +40,7 @@ class VariableEditDialog : public QDialog
     Q_OBJECT
 
 public slots:
-    void nameChangedSlot(const QString& name);
+    void nameEditedSlot();
     void shortNameChangedSlot(const QString& name);
     void commentChangedSlot();
     void dbColumnChangedSlot(const QString& name);

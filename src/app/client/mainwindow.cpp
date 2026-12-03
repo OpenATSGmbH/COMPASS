@@ -1134,7 +1134,12 @@ void MainWindow::configureDBContentSlot()
 {
     loginf;
 
-    compass_.dbContentManager().dbContentEditDialog()->show();
+    // created per call => shows the current state, deleted when closed
+    // (no parent: addressed as top-level window by UI tests)
+    auto* dialog = new dbContent::DBContentEditDialog(compass_.dbContentManager());
+    connect(dialog, &QDialog::finished, dialog, &QObject::deleteLater);
+
+    dialog->show();
 }
 
 void MainWindow::quitRequestedSlot()

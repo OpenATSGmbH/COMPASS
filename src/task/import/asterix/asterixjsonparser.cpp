@@ -66,6 +66,35 @@ ASTERIXJSONParser::ASTERIXJSONParser(nlohmann::json& config, ASTERIXImportTask& 
     todo_icon_ = Files::IconProvider::getIcon("todo.png");
     unknown_icon_ = Files::IconProvider::getIcon("todo_maybe.png");
     hint_icon_ = Files::IconProvider::getIcon("hint.png");
+
+    connect(&task_.manager().dbContentManager(), &DBContentManager::variableRenamedSignal,
+            this, &ASTERIXJSONParser::dbContentVariableRenamedSlot);
+}
+
+/**
+ * Mappings and the buffer properties store the variable by name => follow a rename.
+ */
+void ASTERIXJSONParser::dbContentVariableRenamedSlot(const std::string& dbcont_name,
+                                                     const std::string& old_name,
+                                                     const std::string& new_name)
+{
+    if (dbcont_name != db_content_name_)
+        return;
+
+    for (auto& mapping : data_mappings_)
+    {
+        if (mapping->dbcontVariableName() == old_name)
+            mapping->dbcontVariableName(new_name);
+    }
+
+    if (list_.hasProperty(old_name))
+    {
+        list_.removeProperty(old_name);
+        list_.addProperty(new_name, dbContent().variable(new_name).dataType());
+    }
+
+    // unmapped variables are listed by name
+    doMappingChecks();
 }
 
 GenerateResult ASTERIXJSONParser::generateSubConfigurable_impl(nlohmann::json& child_json)

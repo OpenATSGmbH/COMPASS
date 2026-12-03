@@ -54,13 +54,14 @@ class COMPASS_CORE_API DBContentEditDialog : public QDialog
 {
     Q_OBJECT
 
-signals:
-    void okSignal();
-
 private slots:
     void itemSelectedSlot(QTreeWidgetItem* current, QTreeWidgetItem* previous);
     void itemExpandedSlot(QTreeWidgetItem* item);
-    void okClickedSlot();
+    void metaVariableRenamedSlot(const std::string& old_name, const std::string& new_name);
+    void metaVariableDeletedSlot();
+    void variableRenamedSlot(const std::string& dbcont_name,
+                             const std::string& old_name,
+                             const std::string& new_name);
 
 public:
     explicit DBContentEditDialog(DBContentManager& dbcont_man, QWidget* parent = nullptr);
@@ -70,6 +71,8 @@ public:
 
 private:
     void showPlaceholder();
+    QTreeWidgetItem* findLeaf(const std::string& group_name, const std::string& name) const;
+    void renameLeaf(QTreeWidgetItem* leaf, const std::string& new_name, const std::string& tooltip);
 
     DBContentManager& dbcont_man_;
 

@@ -73,7 +73,8 @@ VariableEditDialog::VariableEditDialog(Variable& variable, QWidget* parent, Qt::
     name_edit_ = new QLineEdit(variable_.name().c_str());
     name_edit_->setObjectName("name_edit");
     name_edit_->setReadOnly(!expert_mode_);
-    connect(name_edit_, &QLineEdit::textChanged, this, &VariableEditDialog::nameChangedSlot);
+    // renamed once the editing is finished, the name is used by mappings and meta variables
+    connect(name_edit_, &QLineEdit::editingFinished, this, &VariableEditDialog::nameEditedSlot);
     form_layout->addRow("Name", name_edit_);
 
     //    QLineEdit* short_name_edit_ {nullptr};
@@ -239,15 +240,24 @@ Variable &VariableEditDialog::variable() const
     return variable_;
 }
 
-void VariableEditDialog::nameChangedSlot(const QString& name)
+void VariableEditDialog::nameEditedSlot()
 {
-    loginf << "name '" << name.trimmed().toStdString() << "'";
-
     traced_assert(name_edit_);
-    string new_name = name.trimmed().toStdString();
+
+    // also emitted when the focus leaves the read only field
+    if (name_edit_->isReadOnly())
+        return;
+
+    string new_name = name_edit_->text().trimmed().toStdString();
+
+    loginf << "name '" << new_name << "'";
 
     if (new_name == variable_.name())
+    {
+        name_edit_->setStyleSheet("");
+        name_edit_->setToolTip("");
         return;
+    }
 
     if (!new_name.size())
     {
@@ -272,19 +282,16 @@ void VariableEditDialog::nameChangedSlot(const QString& name)
     loginf << "renaming '" << variable_.name() << "' to '" << new_name << "'";
     variable_.object().renameVariable(std::string(variable_.name()), new_name); // copy, otherwise wrong
 
-    if (new_name.size())
-    {
-        string db_column_name = name.toStdString();
+    string db_column_name = new_name;
 
-        std::replace_if(db_column_name.begin(), db_column_name.end(), [](char ch) {
-                return !(isalnum(ch) || ch == '_');
-            }, '_');
+    std::replace_if(db_column_name.begin(), db_column_name.end(), [](char ch) {
+            return !(isalnum(ch) || ch == '_');
+        }, '_');
 
-        boost::algorithm::to_lower(db_column_name);
+    boost::algorithm::to_lower(db_column_name);
 
-        db_column_edit_->setText(db_column_name.c_str());
-        dbColumnChangedSlot(db_column_name.c_str());
-    }
+    db_column_edit_->setText(db_column_name.c_str());
+    dbColumnChangedSlot(db_column_name.c_str());
 
     variable_edited_ = true;
 }

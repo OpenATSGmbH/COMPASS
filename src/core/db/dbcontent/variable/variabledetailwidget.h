@@ -44,7 +44,7 @@ class VariableDetailWidget : public QWidget
     Q_OBJECT
 
 public slots:
-    void nameChangedSlot(const QString& name);
+    void nameEditedSlot();
     void shortNameChangedSlot(const QString& name);
     void descriptionChangedSlot();
     void dbColumnChangedSlot(const QString& name);

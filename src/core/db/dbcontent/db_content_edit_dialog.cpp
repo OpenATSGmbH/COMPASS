@@ -103,10 +103,18 @@ DBContentEditDialog::DBContentEditDialog(DBContentManager& dbcont_man, QWidget* 
     detail_stack_->addWidget(placeholder_);
 
     meta_detail_widget_ = new MetaVariableDetailWidget(dbcont_man_);
+    connect(meta_detail_widget_, &MetaVariableDetailWidget::metaVariableRenamedSignal,
+            this, &DBContentEditDialog::metaVariableRenamedSlot);
+    connect(meta_detail_widget_, &MetaVariableDetailWidget::metaVariableDeletedSignal,
+            this, &DBContentEditDialog::metaVariableDeletedSlot);
     detail_stack_->addWidget(meta_detail_widget_);
 
     var_detail_widget_ = new VariableDetailWidget(dbcont_man_);
     detail_stack_->addWidget(var_detail_widget_);
+
+    // the rename is done by DBContent, which notifies through the manager
+    connect(&dbcont_man_, &DBContentManager::variableRenamedSignal,
+            this, &DBContentEditDialog::variableRenamedSlot);
 
     scroll->setWidget(detail_stack_);
     splitter_->addWidget(scroll);
@@ -127,7 +135,7 @@ DBContentEditDialog::DBContentEditDialog(DBContentManager& dbcont_man, QWidget* 
     ok_button->setObjectName("close_button");
     ok_button->setIcon(QIcon());
     ok_button->setToolTip("Close the dialog");
-    connect(ok_button, &QPushButton::clicked, this, &DBContentEditDialog::okClickedSlot);
+    connect(ok_button, &QPushButton::clicked, this, &DBContentEditDialog::accept);
     button_layout->addWidget(ok_button);
 
     main_layout->addLayout(button_layout);
@@ -286,10 +294,94 @@ void DBContentEditDialog::showPlaceholder()
     detail_stack_->setCurrentWidget(placeholder_);
 }
 
-void DBContentEditDialog::okClickedSlot()
+/**
+ * Returns the leaf with the given name below the given top-level group, nullptr if not found.
+ */
+QTreeWidgetItem* DBContentEditDialog::findLeaf(const std::string& group_name, const std::string& name) const
 {
-    emit okSignal();
-    accept();
+    const QString group_qname = QString::fromStdString(group_name);
+    const QString qname       = QString::fromStdString(name);
+
+    for (int i = 0; i < tree_widget_->topLevelItemCount(); ++i)
+    {
+        QTreeWidgetItem* group = tree_widget_->topLevelItem(i);
+
+        if (group->data(0, kNameRole).toString() != group_qname)
+            continue;
+
+        for (int j = 0; j < group->childCount(); ++j)
+        {
+            if (group->child(j)->data(0, kNameRole).toString() == qname)
+                return group->child(j);
+        }
+
+        return nullptr;
+    }
+
+    return nullptr;
+}
+
+/**
+ * Notice: Updated in place, a rebuild might happen during the click on another leaf.
+ */
+void DBContentEditDialog::renameLeaf(QTreeWidgetItem* leaf,
+                                     const std::string& new_name,
+                                     const std::string& tooltip)
+{
+    traced_assert(leaf);
+
+    QSignalBlocker block(tree_widget_);
+
+    leaf->setText(0, new_name.c_str());
+    leaf->setData(0, kNameRole, new_name.c_str());
+    leaf->setToolTip(0, tooltip.c_str());
+}
+
+/**
+ * Meta variable renamed in the detail widget.
+ */
+void DBContentEditDialog::metaVariableRenamedSlot(const std::string& old_name, const std::string& new_name)
+{
+    auto* leaf = findLeaf(kMetaGroupName, old_name);
+
+    if (leaf)
+        renameLeaf(leaf, new_name, dbcont_man_.metaVariable(new_name).info());
+}
+
+/**
+ * Meta variable deleted in the detail widget, which cleared itself.
+ */
+void DBContentEditDialog::metaVariableDeletedSlot()
+{
+    rebuildTree();
+    showPlaceholder();
+}
+
+/**
+ */
+void DBContentEditDialog::variableRenamedSlot(const std::string& dbcont_name,
+                                              const std::string& old_name,
+                                              const std::string& new_name)
+{
+    auto* leaf = findLeaf(dbcont_name, old_name);
+
+    if (leaf)
+        renameLeaf(leaf, new_name, dbcont_man_.dbContent(dbcont_name).variable(new_name).info());
+
+    // meta variable tooltips list the variable names
+    auto* meta_group = tree_widget_->topLevelItemCount() ? tree_widget_->topLevelItem(0) : nullptr;
+
+    if (!meta_group || meta_group->data(0, kNameRole).toString() != kMetaGroupName)
+        return;
+
+    for (int i = 0; i < meta_group->childCount(); ++i)
+    {
+        QTreeWidgetItem*  meta_leaf = meta_group->child(i);
+        const std::string meta_name = meta_leaf->data(0, kNameRole).toString().toStdString();
+
+        if (dbcont_man_.existsMetaVariable(meta_name))
+            meta_leaf->setToolTip(0, dbcont_man_.metaVariable(meta_name).info().c_str());
+    }
 }
 
 }

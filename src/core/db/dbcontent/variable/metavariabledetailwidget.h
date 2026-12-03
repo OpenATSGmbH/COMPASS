@@ -36,6 +36,10 @@ class MetaVariableDetailWidget : public QWidget
 {
     Q_OBJECT
 
+signals:
+    void metaVariableRenamedSignal(const std::string& old_name, const std::string& new_name);
+    void metaVariableDeletedSignal();
+
 public slots:
     void nameEditedSlot();
     void variableChangedSlot();

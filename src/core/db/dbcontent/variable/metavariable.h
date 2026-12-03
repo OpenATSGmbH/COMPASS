@@ -45,6 +45,8 @@ public:
     void removeVariable(const std::string& dbcontent_name);
     /// @brief Sets sub-variable name for DBContent
     void addVariable(const std::string& dbcontent_name, const std::string& dbcontvariable_name);
+    /// @brief Sets the given variable as sub-variable for its DBContent
+    void addVariable(Variable& var);
 
     const std::map<std::string, Variable&>& variables() { return variables_; }
     bool uses(const Variable& variable);

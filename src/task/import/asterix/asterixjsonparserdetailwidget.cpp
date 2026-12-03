@@ -24,9 +24,12 @@
 #include "logger.h"
 #include "unitselectionwidget.h"
 #include "dbcontent/dbcontent.h"
+#include "dbcontent/dbcontentmanager.h"
+#include "dbcontent/variable/metavariable.h"
 #include "dbcontent/variable/variableeditdialog.h"
 #include "dbcontent/variable/variablecreatedialog.h"
 #include "stringconv.h"
+#include "questiondialog.h"
 #include "traced_assert.h"
 
 #include <QVBoxLayout>
@@ -710,20 +713,54 @@ void ASTERIXJSONParserDetailWidget::deleteDBVariableSlot()
 
 
     string dbcontvar_name = dbcont_var_sel_->selectedVariable().name();
+    const string dbcont_name = parser_.dbContent().name();
+
+    // meta variables using the variable
+    std::vector<dbContent::MetaVariable*> meta_vars;
+    string meta_var_names;
+
+    for (const auto& [ meta_name, meta_var ] : parser_.taskManager().dbContentManager().metaVariables())
+    {
+        if (!meta_var->existsIn(dbcont_name) || meta_var->getNameFor(dbcont_name) != dbcontvar_name)
+            continue;
+
+        meta_vars.push_back(meta_var.get());
+        meta_var_names += "\n'" + meta_name + "'";
+    }
+
+    if (!meta_vars.empty())
+    {
+        const string question = "Variable '" + dbcontvar_name
+                                + "' will also be removed from the following meta variables:\n"
+                                + meta_var_names + "\n\nProceed?";
+
+        if (!QuestionDialog::ask(this, "Delete DBContent Variable", question.c_str()))
+            return;
+    }
 
     loginf << "deleting var '" << dbcontvar_name << "'";
+
+    for (auto* meta_var : meta_vars)
+        meta_var->removeVariable(dbcont_name);
+
+    // mappings and the parser cache the variable => deactivate and reset all mappings of it
+    for (auto& mapping : parser_)
+    {
+        if (mapping->dbcontVariableName() != dbcontvar_name)
+            continue;
+
+        if (mapping->active())
+            parser_.setMappingActive(*mapping, false); // removes it from the parser's buffer layout and variable list
+
+        mapping->dbcontVariableName("");
+    }
 
     // delete variable
     traced_assert(parser_.dbContent().hasVariable(dbcontvar_name));
     parser_.dbContent().deleteVariable(dbcontvar_name);
-    
-    loginf;
 
     if (entry_type_ == ASTERIXJSONParser::EntryType::ExistingMapping)
     {
-        // remove from mapping
-        parser_.mapping(entry_index_).dbcontVariableName("");
-
         parser_.doMappingChecks();
 
         parser_.selectMapping(entry_index_);
@@ -766,18 +803,11 @@ void ASTERIXJSONParserDetailWidget::editDBVariableSlot()
 
     dbContent::VariableEditDialog dialog (dbcont_var_sel_->selectedVariable(), this);
 
-    string current_var_name = dbcont_var_sel_->selectedVariable().name();
-
     dialog.exec();
 
+    // a rename was already applied to the mappings by the parser
     if (dialog.variableEdited())
     {
-        if (dialog.variable().name() != current_var_name) // renaming done
-        {
-            if (entry_type_ == ASTERIXJSONParser::EntryType::ExistingMapping) // change in mapping
-                parser_.mapping(entry_index_).dbcontVariableName(dialog.variable().name());
-        }
-
         parser_.doMappingChecks();
 
         if (entry_type_ == ASTERIXJSONParser::EntryType::ExistingMapping)

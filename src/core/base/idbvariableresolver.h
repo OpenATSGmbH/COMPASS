@@ -185,7 +185,7 @@ namespace dbcontent_vars
 
     inline const Property meta_var_latitude_stddev_   {"Latitude StdDev", PropertyDataType::DOUBLE};
     inline const Property meta_var_longitude_stddev_  {"Longitude StdDev", PropertyDataType::DOUBLE};
-    inline const Property meta_var_latlon_cov_        {"Lat/Lon Cov", PropertyDataType::DOUBLE};
+    inline const Property meta_var_latlon_cov_        {"Lat/Long Cov", PropertyDataType::DOUBLE};
 
     inline const Property meta_var_rocd_            {"Rate Of Climb/Descent", PropertyDataType::FLOAT};
 

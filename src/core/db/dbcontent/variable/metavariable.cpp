@@ -52,21 +52,21 @@ MetaVariable::MetaVariable(nlohmann::json& config, DBContentManager* parent)
         {
             logerr << "name " << name_ << " dbcontvariable definition " << instanceName()
                    << " has unknown dbcont, ignoring";
-            return;
+            continue;
         }
 
         if (!object_manager_.dbContent(dbcontent_name).hasVariable(dbcontvar_name))
         {
             logerr << "name " << name_ << " dbcontvariable definition " << instanceName()
                    << " has unknown dbcont variable, ignoring";
-            return;
+            continue;
         }
 
         if (variables_.find(dbcontent_name) != variables_.end())
         {
             logerr << "name " << name_ << " dbcontvariable definition " << instanceName()
                    << " has already defined dbcont, ignoring";
-            return;
+            continue;
         }
 
         traced_assert(object_manager_.existsDBContent(dbcontent_name));
@@ -112,7 +112,7 @@ void MetaVariable::set(Variable& var)
     if (existsIn(dbcontent_name))
         removeVariable(dbcontent_name);
 
-    addVariable(dbcontent_name, var.name());
+    addVariable(var);
 }
 
 void MetaVariable::removeVariable(const std::string& dbcontent_name)
@@ -128,12 +128,24 @@ void MetaVariable::removeVariable(const std::string& dbcontent_name)
 
 void MetaVariable::addVariable(const std::string& dbcontent_name, const std::string& dbcontvariable_name)
 {
-    loginf << name_ << ": dbcont " << dbcontent_name << " varname "
-           << dbcontvariable_name;
+    traced_assert(object_manager_.existsDBContent(dbcontent_name));
+    traced_assert(object_manager_.dbContent(dbcontent_name).hasVariable(dbcontvariable_name));
+
+    addVariable(object_manager_.dbContent(dbcontent_name).variable(dbcontvariable_name));
+}
+
+void MetaVariable::addVariable(Variable& var)
+{
+    const std::string dbcontent_name = var.dbContent().name();
+
+    loginf << name_ << ": dbcont " << dbcontent_name << " varname " << var.name();
 
     traced_assert(!existsIn(dbcontent_name));
 
-    dbcont_variables_[dbcontent_name] = dbcontvariable_name;
+    // both maps, the names are written back to the config
+    dbcont_variables_[dbcontent_name] = var.name();
+    variables_.insert(std::pair<std::string, Variable&>(dbcontent_name, var));
+
     updateDescription();
 }
 
@@ -161,7 +173,7 @@ std::string MetaVariable::info() const
     if (hasShortName())
         ss << "Short Name: " << shortName() << endl;
 
-    ss << "Data Type: " << dataTypeString() << endl;
+    ss << "Data Type: " << (hasVariables() ? dataTypeString() : std::string()) << endl;
     ss << "Description: " << description() << endl;
 
     for (const auto& var_it : variables_)
@@ -274,7 +286,6 @@ bool MetaVariable::hasDBContent() const
 
     return false;
 }
-
 
 void MetaVariable::updateDescription()
 {
