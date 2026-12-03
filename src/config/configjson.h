@@ -100,6 +100,9 @@ private:
     static void resolveSubConfigFiles(nlohmann::json& json,
                                       std::vector<SubConfigFile>& file_info);
 
+    /// Builds the json of a node to be written, writes its file-backed descendants to their own files
+    static nlohmann::json buildNode(const nlohmann::json& node,
+                                    const std::vector<SubConfigFile>& file_info);
     /// Recursively save json to file, splitting out file-backed sub_configs
     static void saveToFile(const nlohmann::json& json,
                            const std::string& file_path,

@@ -247,185 +247,66 @@ void ConfigJSON::save() const
     }
 }
 
+// Builds the json written for the given node and writes its file-backed descendants to their own files.
+// Children without file info have no file-backed descendants (see resolveSubConfigFiles) => written inline as they are.
+nlohmann::json ConfigJSON::buildNode(const nlohmann::json& node,
+                                     const std::vector<SubConfigFile>& file_info)
+{
+    nlohmann::json output;
+
+    // all keys except the sub-configs, which are rebuilt below
+    for (const auto& [key, value] : node.items())
+    {
+        if (key == Configuration::SubConfigSection || key == ConfigJSON::SubConfigFileSection)
+            continue;
+
+        output[key] = value;
+    }
+
+    if (!node.contains(Configuration::SubConfigSection) || !node.at(Configuration::SubConfigSection).is_array())
+        return output;
+
+    std::map<std::pair<std::string, std::string>, const SubConfigFile*> file_backed;
+    for (const auto& scf : file_info)
+        file_backed[{scf.class_name, scf.instance_name}] = &scf;
+
+    for (const auto& child : node.at(Configuration::SubConfigSection))
+    {
+        auto it = file_backed.find({Configuration::getClassName(child), Configuration::getInstanceName(child)});
+
+        if (it == file_backed.end())                // inline without file-backed descendants
+        {
+            output[Configuration::SubConfigSection].push_back(child);
+        }
+        else if (it->second->filename.empty())      // inline with file-backed descendants
+        {
+            output[Configuration::SubConfigSection].push_back(buildNode(child, it->second->children));
+        }
+        else                                        // file-backed
+        {
+            saveToFile(child, CURRENT_CONF_DIRECTORY + it->second->filename, it->second->children);
+            output[ConfigJSON::SubConfigFileSection].push_back(it->second->filename);
+        }
+    }
+
+    return output;
+}
+
 void ConfigJSON::saveToFile(const nlohmann::json& json,
                             const std::string& file_path,
                             const std::vector<SubConfigFile>& file_info)
 {
     logdbg << "saving to '" << file_path << "'";
 
-    nlohmann::json output;
+    // writes the file-backed descendants first
+    const nlohmann::json output = buildNode(json, file_info);
 
-    // Copy all top-level keys except sub_configs and sub_config_files
-    // (we reconstruct those below)
-    for (auto& [key, value] : json.items())
-    {
-        if (key == Configuration::SubConfigSection ||
-            key == ConfigJSON::SubConfigFileSection)
-            continue;
-
-        output[key] = value;
-    }
-
-    // Build a lookup set for file-backed children at this level
-    std::map<std::pair<std::string, std::string>, const SubConfigFile*> file_backed;
-    for (const auto& scf : file_info)
-        file_backed[{scf.class_name, scf.instance_name}] = &scf;
-
-    // Process sub_configs (array format)
-    if (json.contains(Configuration::SubConfigSection) && json[Configuration::SubConfigSection].is_array())
-    {
-        logdbg << "'" << file_path << "' processing "
-               << json[Configuration::SubConfigSection].size() << " sub_config entries"
-               << " (" << file_backed.size() << " file-backed)";
-
-        for (auto& child_json : json[Configuration::SubConfigSection])
-        {
-            try
-            {
-                auto cid = Configuration::getClassName(child_json);
-                auto iid = Configuration::getInstanceName(child_json);
-
-                auto key = std::make_pair(cid, iid);
-                auto it  = file_backed.find(key);
-
-                if (it != file_backed.end())
-                {
-                    if (it->second->filename.empty())
-                    {
-                        // Inline parent with file-backed children: save inline but
-                        // reconstruct sub_config_files for its children
-                        logdbg << "'" << file_path << "' inline parent with file-backed children: class '"
-                               << cid << "' instance '" << iid
-                               << "' children " << it->second->children.size();
-
-                        nlohmann::json inline_entry;
-
-                        // Copy all keys except sub_configs
-                        for (auto& [k, v] : child_json.items())
-                        {
-                            if (k == Configuration::SubConfigSection ||
-                                k == ConfigJSON::SubConfigFileSection)
-                                continue;
-                            inline_entry[k] = v;
-                        }
-
-                        // Build file-backed lookup for the inline parent's children
-                        std::map<std::pair<std::string, std::string>, const SubConfigFile*> child_file_backed;
-                        for (const auto& cscf : it->second->children)
-                            child_file_backed[{cscf.class_name, cscf.instance_name}] = &cscf;
-
-                        // Process inline parent's sub_configs
-                        if (child_json.contains(Configuration::SubConfigSection) &&
-                            child_json[Configuration::SubConfigSection].is_array())
-                        {
-                            for (auto& grandchild : child_json[Configuration::SubConfigSection])
-                            {
-                                auto gcid = Configuration::getClassName(grandchild);
-                                auto giid = Configuration::getInstanceName(grandchild);
-                                auto gkey = std::make_pair(gcid, giid);
-                                auto git  = child_file_backed.find(gkey);
-
-                                if (git != child_file_backed.end())
-                                {
-                                    // File-backed grandchild: save to its own file
-                                    saveToFile(grandchild,
-                                               CURRENT_CONF_DIRECTORY + git->second->filename,
-                                               git->second->children);
-
-                                    if (!inline_entry.contains(ConfigJSON::SubConfigFileSection))
-                                        inline_entry[ConfigJSON::SubConfigFileSection] = nlohmann::json::array();
-
-                                    inline_entry[ConfigJSON::SubConfigFileSection].push_back(
-                                        git->second->filename);
-                                }
-                                else
-                                {
-                                    // Inline grandchild
-                                    if (!inline_entry.contains(Configuration::SubConfigSection))
-                                        inline_entry[Configuration::SubConfigSection] = nlohmann::json::array();
-                                    inline_entry[Configuration::SubConfigSection].push_back(grandchild);
-                                }
-                            }
-                        }
-
-                        if (!output.contains(Configuration::SubConfigSection))
-                            output[Configuration::SubConfigSection] = nlohmann::json::array();
-                        output[Configuration::SubConfigSection].push_back(std::move(inline_entry));
-                    }
-                    else
-                    {
-                        bool child_has_sc = child_json.contains(Configuration::SubConfigSection);
-                        size_t child_sc_count = 0;
-                        if (child_has_sc && child_json[Configuration::SubConfigSection].is_array())
-                            child_sc_count = child_json[Configuration::SubConfigSection].size();
-
-                        logdbg << "'" << file_path << "' saving file-backed child: class '"
-                               << cid << "' instance '" << iid
-                               << "' -> '" << it->second->filename << "'"
-                               << " child_has_sub_configs " << child_has_sc
-                               << " child_sub_configs_count " << child_sc_count
-                               << " child_file_info_children " << it->second->children.size()
-                               << " child_keys [";
-                        for (auto& [k, v] : child_json.items())
-                            logdbg << " " << k;
-                        logdbg << " ]";
-
-                        // File-backed child: save to its own file recursively
-                        saveToFile(child_json,
-                                   CURRENT_CONF_DIRECTORY + it->second->filename,
-                                   it->second->children);
-
-                        // Add sub_config_files entry in output (new format: plain path string)
-                        if (!output.contains(ConfigJSON::SubConfigFileSection))
-                            output[ConfigJSON::SubConfigFileSection] = nlohmann::json::array();
-
-                        output[ConfigJSON::SubConfigFileSection].push_back(it->second->filename);
-                    }
-                }
-                else
-                {
-                    logdbg << "'" << file_path << "' inline child: class '"
-                           << cid << "' instance '" << iid << "'";
-
-                    // Inline child: include in sub_configs array
-                    if (!output.contains(Configuration::SubConfigSection))
-                        output[Configuration::SubConfigSection] = nlohmann::json::array();
-
-                    output[Configuration::SubConfigSection].push_back(child_json);
-                }
-            }
-            catch (const std::exception& e)
-            {
-                logerr << "'" << file_path << "' failed to process sub_config entry: " << e.what()
-                       << " entry " << child_json.dump(2).substr(0, 200);
-                throw;
-            }
-        }
-    }
-    else
-    {
-        if (!json.contains(Configuration::SubConfigSection))
-            logdbg << "'" << file_path << "' no sub_configs key in json";
-        else
-            logdbg << "'" << file_path << "' sub_configs is not an array, type "
-                   << json[Configuration::SubConfigSection].type_name();
-    }
-
-    // Log output summary - dump truncated content
-    {
-        std::string dumped = output.dump(2);
-        const size_t max_dump = 2000;
-        if (dumped.size() > max_dump)
-            dumped = dumped.substr(0, max_dump) + "... [truncated, total " + std::to_string(dumped.size()) + " chars]";
-        logdbg << "saving '" << file_path << "' content:\n" << dumped;
-    }
-
-    // Write to file
     std::ofstream file(file_path);
     if (!file.is_open())
     {
         logerr << "failed to open file for writing: '" << file_path << "'";
         throw std::runtime_error("ConfigJSON::saveToFile: failed to open '" + file_path + "'");
     }
+
     file << output.dump(4);
 }
