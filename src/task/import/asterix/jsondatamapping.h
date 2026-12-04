@@ -19,6 +19,8 @@
 
 #include <memory>
 
+#include <QMetaType>
+
 #include "configurable.h"
 #include "format.h"
 #include "json_fwd.hpp"
