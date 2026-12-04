@@ -47,10 +47,16 @@ MetaVariableDetailWidget::MetaVariableDetailWidget(DBContentManager& dbcont_man,
     form_layout->addRow("Name", name_edit_);
 
     description_edit_ = new QTextEdit();
-    description_edit_->setReadOnly(true);
     description_edit_->setWordWrapMode(QTextOption::WrapMode::WrapAnywhere);
+    connect(description_edit_, &QTextEdit::textChanged,
+            this, &MetaVariableDetailWidget::descriptionChangedSlot);
 
-    form_layout->addRow("Comment", description_edit_);
+    form_layout->addRow("Description", description_edit_);
+
+    // generated from the variables
+    content_label_ = new QLabel();
+    content_label_->setTextFormat(Qt::RichText);
+    form_layout->addRow("Content", content_label_);
 
     for (auto dbcont_it = dbcont_man_.begin(); dbcont_it != dbcont_man_.end(); ++dbcont_it)
     {
@@ -96,7 +102,13 @@ void MetaVariableDetailWidget::show (MetaVariable& meta_var)
     name_edit_->setDisabled(false);
     name_edit_->setReadOnly(!expert_mode);
 
-    description_edit_->document()->setPlainText(meta_var.description().c_str());
+    {
+        QSignalBlocker block(description_edit_);
+        description_edit_->document()->setPlainText(meta_var.description().c_str());
+    }
+    description_edit_->setReadOnly(!expert_mode);
+
+    content_label_->setText(meta_var.content(true).c_str());
 
     for (auto& sel_it : selection_widgets_)
     {
@@ -124,7 +136,13 @@ void MetaVariableDetailWidget::clear()
     name_edit_->setText("");
     name_edit_->setDisabled(true);
 
-    description_edit_->document()->setPlainText("");
+    {
+        QSignalBlocker block(description_edit_);
+        description_edit_->document()->setPlainText("");
+    }
+    description_edit_->setReadOnly(true);
+
+    content_label_->setText("");
 
     for (auto& sel_it : selection_widgets_)
     {
@@ -206,7 +224,17 @@ void MetaVariableDetailWidget::variableChangedSlot()
     }
 
     // generated from the sub-variables
-    description_edit_->document()->setPlainText(meta_var_->description().c_str());
+    content_label_->setText(meta_var_->content(true).c_str());
+}
+
+void MetaVariableDetailWidget::descriptionChangedSlot()
+{
+    if (!has_current_entry_ || description_edit_->isReadOnly())
+        return;
+
+    traced_assert(meta_var_);
+
+    meta_var_->description(description_edit_->document()->toPlainText().trimmed().toStdString());
 }
 
 void MetaVariableDetailWidget::deleteVariableSlot()

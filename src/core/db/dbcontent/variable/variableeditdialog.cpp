@@ -94,7 +94,7 @@ VariableEditDialog::VariableEditDialog(Variable& variable, QWidget* parent, Qt::
     connect(description_edit_, &QTextEdit::textChanged, this,
             &VariableEditDialog::commentChangedSlot);
 
-    form_layout->addRow("Comment", description_edit_);
+    form_layout->addRow("Description", description_edit_);
 
     // origin model, see readme_dbcontent.md: editable in expert mode, a change of the
     // candidates applies to the next import
@@ -106,7 +106,7 @@ VariableEditDialog::VariableEditDialog(Variable& variable, QWidget* parent, Qt::
         origin_combo_->addItem(origin.c_str());
     origin_combo_->setCurrentText(variable_.origin().c_str());
     origin_combo_->setEnabled(expert_mode_);
-    origin_combo_->setToolTip(variable_.info().c_str());
+    origin_combo_->setToolTip(variable_.info(true).c_str());
     connect(origin_combo_, &QComboBox::currentTextChanged, this, &VariableEditDialog::originChangedSlot);
     form_layout->addRow("Origin", origin_combo_);
 

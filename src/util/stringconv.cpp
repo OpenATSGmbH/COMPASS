@@ -470,6 +470,17 @@ int compareVersions(const std::string& v1_str, const std::string& v2_str)
     return 0;  // same
 }
 
+std::string escapeHtml(std::string str)
+{
+    // & first, it is part of the other replacements
+    boost::replace_all(str, "&", "&amp;");
+    boost::replace_all(str, "<", "&lt;");
+    boost::replace_all(str, ">", "&gt;");
+    boost::replace_all(str, "\"", "&quot;");
+
+    return str;
+}
+
 std::string latexString(std::string str)
 {
     // Normalize common non-ASCII (UTF-8) characters to ASCII equivalents first.

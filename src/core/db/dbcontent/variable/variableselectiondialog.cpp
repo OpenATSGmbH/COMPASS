@@ -500,13 +500,13 @@ QStandardItem* VariableSelectionDialog::makeVariableRow(const std::string& conte
     {
         type_str    = variable->dataTypeString();
         description = variable->description();
-        info        = variable->info();
+        info        = variable->info(true);
     }
     else if (meta_variable)
     {
         type_str    = meta_variable->hasVariables() ? meta_variable->dataTypeString() : "";
-        description = meta_variable->description();
-        info        = meta_variable->info();
+        description = meta_variable->description() + "\n" + meta_variable->content(); // both searchable
+        info        = meta_variable->info(true); // tooltip, the description stays plain for the search
     }
     else
     {

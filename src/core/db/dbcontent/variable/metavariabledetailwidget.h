@@ -22,6 +22,7 @@
 class DBContentManager;
 
 
+class QLabel;
 class QLineEdit;
 class QTextEdit;
 class QPushButton;
@@ -42,6 +43,7 @@ signals:
 
 public slots:
     void nameEditedSlot();
+    void descriptionChangedSlot();
     void variableChangedSlot();
 
     void deleteVariableSlot();
@@ -60,6 +62,7 @@ private:
 
     QLineEdit* name_edit_{nullptr};
     QTextEdit* description_edit_{nullptr};
+    QLabel*    content_label_{nullptr}; // the variables per content
 
     std::map<std::string, VariableSelectionWidget*> selection_widgets_; // db content -> var select
 

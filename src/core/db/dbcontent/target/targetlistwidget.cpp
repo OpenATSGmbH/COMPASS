@@ -23,12 +23,14 @@
 #include "dbcontentmanager.h"
 #include "dbcontentdataengine.h"
 
+#include "filterfield.h"
 #include "files.h"
 #include "logger.h"
 #include "stringconv.h"
 
 #include <QTableView>
 #include <QVBoxLayout>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QSortFilterProxyModel>
 #include <QMenu>
@@ -37,11 +39,58 @@
 #include <QToolBar>
 #include <QMessageBox>
 #include <QTimer>
+#include <QLineEdit>
+#include <QToolButton>
+#include <QRegExp>
 
 using namespace std;
 using namespace Utils;
 
-namespace dbContent 
+namespace
+{
+
+/**
+ * Sorts the target table and lists only the targets whose filter columns (TargetModel::filterColumns()) match
+ * the filter, also while these columns are hidden (other columns as times or counts would match almost any number).
+ */
+class TargetFilterProxyModel : public QSortFilterProxyModel
+{
+public:
+    TargetFilterProxyModel(dbContent::TargetModel& model, QObject* parent)
+    :   QSortFilterProxyModel(parent)
+    ,   model_               (model)
+    {
+        setSourceModel(&model_);
+    }
+
+protected:
+    /**
+    */
+    bool filterAcceptsRow(int source_row, const QModelIndex& source_parent) const override
+    {
+        const QRegExp filter = filterRegExp();
+
+        if (filter.isEmpty())
+            return true;
+
+        for (int col : model_.filterColumns())
+        {
+            const QModelIndex index = model_.index(source_row, col, source_parent);
+
+            if (model_.data(index).toString().contains(filter))
+                return true;
+        }
+
+        return false;
+    }
+
+private:
+    dbContent::TargetModel& model_;
+};
+
+}
+
+namespace dbContent
 {
 
 TargetListWidget::TargetListWidget(TargetModel& model, DBContentManager& dbcont_manager)
@@ -50,8 +99,8 @@ TargetListWidget::TargetListWidget(TargetModel& model, DBContentManager& dbcont_
     QVBoxLayout* main_layout = new QVBoxLayout();
 
     // table
-    proxy_model_ = new QSortFilterProxyModel();
-    proxy_model_->setSourceModel(&model_);
+    proxy_model_ = new TargetFilterProxyModel(model_, this);
+    proxy_model_->setFilterCaseSensitivity(Qt::CaseInsensitive);
 
     table_view_ = new QTableView();
     table_view_->setObjectName("target_table");
@@ -81,6 +130,17 @@ table_view_->setVerticalScrollMode(QAbstractItemView::ScrollPerItem);
 
     table_view_->resizeColumnsToContents();
     table_view_->resizeRowsToContents();
+
+    // filter: lists only the targets whose UTN, comment, category or identification matches
+    filter_field_ = new FilterField(table_view_, "targets", this);
+
+    connect(filter_field_, &FilterField::filterChangedSignal, this, &TargetListWidget::filterChangedSlot);
+
+    QHBoxLayout* filter_layout = new QHBoxLayout();
+    filter_layout->addWidget(filter_field_->edit(), 1);
+    filter_layout->addWidget(filter_field_->button(), 0, Qt::AlignRight); // stays right while the field is closed
+
+    main_layout->addLayout(filter_layout);
     main_layout->addWidget(table_view_);
 
     setLayout(main_layout);
@@ -664,6 +724,10 @@ void TargetListWidget::evalExcludeRequirementsTargetSlot()
 
 void TargetListWidget::selectionChanged(const QItemSelection& selected, const QItemSelection& deselected)
 {
+    // rows hidden by the filter drop out of the selection => the views keep showing what they show
+    if (filter_changing_)
+        return;
+
     std::set<unsigned int> selected_utns = selectedUTNs();
 
     loginf << "utns " << String::compress(selected_utns,',');
@@ -673,6 +737,24 @@ void TargetListWidget::selectionChanged(const QItemSelection& selected, const QI
             this, &TargetListWidget::loadingDoneSlot);
 
     dbcont_manager_.showUTNs(selected_utns);
+}
+
+/**
+ * Notice: Changes no view => selectionChanged() ignores the selection changes caused by the filter.
+ */
+void TargetListWidget::filterChangedSlot(const QString& text)
+{
+    filter_changing_ = true;
+    proxy_model_->setFilterWildcard(text);
+    filter_changing_ = false;
+}
+
+/**
+ * Closes and empties the filter field => all targets are listed again (e.g. on database close).
+ */
+void TargetListWidget::clearFilter()
+{
+    filter_field_->clear();
 }
 
 void TargetListWidget::loadingDoneSlot()

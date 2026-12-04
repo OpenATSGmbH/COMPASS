@@ -78,7 +78,7 @@ VariableCreateDialog::VariableCreateDialog(DBContent& object, const std::string 
     connect(description_edit_, &QTextEdit::textChanged, this,
             &VariableCreateDialog::commentChangedSlot);
 
-    form_layout->addRow("Comment", description_edit_);
+    form_layout->addRow("Description", description_edit_);
 
     type_combo_ = new dbContent::VariableDataTypeComboBox(data_type_, data_type_str_);
     form_layout->addRow("Data Type", type_combo_);

@@ -178,7 +178,7 @@ void DBContentEditDialog::rebuildTree()
             leaf->setText(0, name.c_str());
             leaf->setData(0, kKindRole, Kind_MetaVar);
             leaf->setData(0, kNameRole, name.c_str());
-            leaf->setToolTip(0, dbcont_man_.metaVariable(name).info().c_str());
+            leaf->setToolTip(0, dbcont_man_.metaVariable(name).info(true).c_str());
         }
     }
 
@@ -210,7 +210,7 @@ void DBContentEditDialog::rebuildTree()
             leaf->setData(0, kKindRole, Kind_DBContentVar);
             leaf->setData(0, kNameRole, var_name.c_str());
             leaf->setData(0, kDBContentRole, dbc_name.c_str());
-            leaf->setToolTip(0, dbc.variable(var_name).info().c_str());
+            leaf->setToolTip(0, dbc.variable(var_name).info(true).c_str());
         }
     }
 
@@ -345,7 +345,7 @@ void DBContentEditDialog::metaVariableRenamedSlot(const std::string& old_name, c
     auto* leaf = findLeaf(kMetaGroupName, old_name);
 
     if (leaf)
-        renameLeaf(leaf, new_name, dbcont_man_.metaVariable(new_name).info());
+        renameLeaf(leaf, new_name, dbcont_man_.metaVariable(new_name).info(true));
 }
 
 /**
@@ -366,7 +366,7 @@ void DBContentEditDialog::variableRenamedSlot(const std::string& dbcont_name,
     auto* leaf = findLeaf(dbcont_name, old_name);
 
     if (leaf)
-        renameLeaf(leaf, new_name, dbcont_man_.dbContent(dbcont_name).variable(new_name).info());
+        renameLeaf(leaf, new_name, dbcont_man_.dbContent(dbcont_name).variable(new_name).info(true));
 
     // meta variable tooltips list the variable names
     auto* meta_group = tree_widget_->topLevelItemCount() ? tree_widget_->topLevelItem(0) : nullptr;
@@ -380,7 +380,7 @@ void DBContentEditDialog::variableRenamedSlot(const std::string& dbcont_name,
         const std::string meta_name = meta_leaf->data(0, kNameRole).toString().toStdString();
 
         if (dbcont_man_.existsMetaVariable(meta_name))
-            meta_leaf->setToolTip(0, dbcont_man_.metaVariable(meta_name).info().c_str());
+            meta_leaf->setToolTip(0, dbcont_man_.metaVariable(meta_name).info(true).c_str());
     }
 }
 

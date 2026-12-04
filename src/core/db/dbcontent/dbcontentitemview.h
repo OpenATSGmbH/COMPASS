@@ -24,10 +24,9 @@
 #include <QWidget>
 
 class DBContentItemModel;
+class FilterField;
 class QComboBox;
-class QLineEdit;
 class QSortFilterProxyModel;
-class QToolButton;
 class QTreeView;
 class WaitSpinnerWidget;
 
@@ -62,25 +61,19 @@ public:
 
     void clearFilter();
 
-protected:
-    bool eventFilter(QObject* obj, QEvent* event) override;
-
 private slots:
     void groupingChangedSlot(const QString& text);
     void filterChangedSlot(const QString& text);
-    void setFilterVisible(bool visible);
     void contextMenuSlot(const QPoint& pos);
 
 private:
     void updateGrouping();
     void updateStaleIndication();
-    void openFilter();
 
     DBContentItemModel& model_;
 
     QComboBox*             grouping_box_  {nullptr};
-    QToolButton*           filter_button_ {nullptr};  // checked => filter field open
-    QLineEdit*             filter_edit_   {nullptr};
+    FilterField*           filter_field_  {nullptr};  // filter button and field, Ctrl+F / Escape
     QSortFilterProxyModel* proxy_model_   {nullptr};  // filter between model_ and tree_view_
     QTreeView*             tree_view_     {nullptr};  // shows proxy_model_ => map its indexes to model_
     WaitSpinnerWidget*     stale_spinner_ {nullptr};

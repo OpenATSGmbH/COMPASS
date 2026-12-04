@@ -23,7 +23,8 @@ Selecting a variable shows its details on the right side. For a Meta Variable:
 
 \begin{itemize}
 \item Name: The name of the Meta Variable
-\item Comment: Description, e.g. the DBContents in which the Meta Variable is not defined
+\item Description: Optional description of the Meta Variable's meaning, editable in expert mode
+\item Content: The DBContents in which the Meta Variable is defined, with the DBContent variable and its origin, read only
 \item One row per DBContent: The DBContent variable the Meta Variable points to, empty if not defined
 \end{itemize}
 \ \\
@@ -33,7 +34,7 @@ For a DBContent variable:
 \begin{itemize}
 \item Name: The variable's name as used inside COMPASS
 \item Short Name: Brief name, shown where space is limited (e.g. the Table View header)
-\item Comment: Description of the variable's meaning
+\item Description: Description of the variable's meaning
 \item Origin: The ASTERIX data item, the input variables of a calculated variable, the alternatives of a selection, or an internal value (see \nameref{sec:key_concepts}), read only
 \item Data Type: Underlying data type (bool, int, float, string, ...)
 \item Unit: Physical unit if applicable

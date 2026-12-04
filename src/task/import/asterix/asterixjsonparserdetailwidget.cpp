@@ -158,7 +158,7 @@ ASTERIXJSONParserDetailWidget::ASTERIXJSONParserDetailWidget(ASTERIXJSONParser& 
     connect(dbcont_var_comment_edit_, &QTextEdit::textChanged, this,
         &ASTERIXJSONParserDetailWidget::dbcontVariableCommentChangedSlot);
 
-    form_layout->addRow("Comment", dbcont_var_comment_edit_);
+    form_layout->addRow("Description", dbcont_var_comment_edit_);
 
     main_layout->addLayout(form_layout);
 

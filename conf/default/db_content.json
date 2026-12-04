@@ -28,6 +28,7 @@
                     "CAT062": "MOM Longitudinal Acc",
                     "RefTraj": "MOM Longitudinal Acc"
                 },
+                "description": "Mode of movement, longitudinal acceleration: 0 constant groundspeed, 1 increasing, 2 decreasing, 3 undetermined",
                 "group": "Movement",
                 "name": "MOM Longitudinal Acc"
             }
@@ -40,6 +41,7 @@
                     "CAT062": "MOM Transversal Acc",
                     "RefTraj": "MOM Transversal Acc"
                 },
+                "description": "Mode of movement, transversal acceleration: 0 constant course, 1 right turn, 2 left turn, 3 undetermined",
                 "group": "Movement",
                 "name": "MOM Transversal Acc"
             }
@@ -52,6 +54,7 @@
                     "CAT062": "MOM Vertical Rate",
                     "RefTraj": "MOM Vertical Rate"
                 },
+                "description": "Mode of movement, vertical rate: 0 level, 1 climb, 2 descent, 3 undetermined",
                 "group": "Movement",
                 "name": "MOM Vertical Rate"
             }
@@ -82,6 +85,7 @@
                     "CAT062": "ADS-B ES Update Age",
                     "RefTraj": "ADS-B ES Update Age"
                 },
+                "description": "Age of the last 1090 ES ADS-B report used to update the track",
                 "group": "Ages",
                 "name": "ADS-B ES Update Age"
             }
@@ -97,6 +101,7 @@
                     "CAT021": "ARTAS Hash",
                     "CAT048": "ARTAS Hash"
                 },
+                "description": "ARTAS MD5 hash code of the target report",
                 "group": "Origin",
                 "name": "ARTAS Hash"
             }
@@ -113,6 +118,7 @@
                     "CAT062": "Aircraft Address",
                     "RefTraj": "Aircraft Address"
                 },
+                "description": "24-bit Mode S aircraft address",
                 "group": "Secondary Identification",
                 "name": "Aircraft Address"
             }
@@ -129,6 +135,7 @@
                     "CAT062": "Aircraft Identification*",
                     "RefTraj": "Aircraft Identification"
                 },
+                "description": "Aircraft identification (callsign) of the target",
                 "group": "Secondary Identification",
                 "name": "Aircraft Identification"
             }
@@ -141,6 +148,7 @@
                     "CAT062": "TRI Record Numbers",
                     "RefTraj": "Associated Record Numbers"
                 },
+                "description": "Record numbers of the target reports associated with the track",
                 "group": "Track",
                 "name": "Associated Record Numbers"
             }
@@ -155,6 +163,7 @@
                     "CAT062": "Ax",
                     "RefTraj": "Ax"
                 },
+                "description": "Calculated acceleration of the target in Cartesian coordinates, x component",
                 "group": "Movement",
                 "name": "Ax"
             }
@@ -169,6 +178,7 @@
                     "CAT062": "Ay",
                     "RefTraj": "Ay"
                 },
+                "description": "Calculated acceleration of the target in Cartesian coordinates, y component",
                 "group": "Movement",
                 "name": "Ay"
             }
@@ -182,6 +192,7 @@
                     "CAT010": "Azimuth",
                     "CAT048": "Azimuth"
                 },
+                "description": "Azimuth of the measured position in local polar coordinates",
                 "group": "Position",
                 "name": "Azimuth"
             }
@@ -207,6 +218,7 @@
                     "CAT065": "DS ID",
                     "RefTraj": "DS ID"
                 },
+                "description": "Data source identifier, combining SAC and SIC",
                 "group": "Origin",
                 "name": "DS ID"
             }
@@ -223,6 +235,7 @@
                     "CAT048": "FFT",
                     "CAT062": "FFT LM"
                 },
+                "description": "Fixed field transponder: 0 report from the target transponder, 1 report from a field monitor (fixed transponder)",
                 "group": "Type",
                 "name": "FFT"
             }
@@ -235,6 +248,7 @@
                     "CAT062": "Flight Level Measured Age",
                     "RefTraj": "Flight Level Measured Age"
                 },
+                "description": "Age of the last valid measured flight level (Mode C or barometric altitude) used to update the track",
                 "group": "Ages",
                 "name": "Flight Level Measured Age"
             }
@@ -273,6 +287,7 @@
                 "dbcont_variables": {
                     "CAT020": "Lat/Lon Cov"
                 },
+                "description": "Latitude/longitude covariance component of the WGS-84 position accuracy",
                 "group": "Accuracy",
                 "name": "Lat/Long Cov"
             }
@@ -286,6 +301,7 @@
                     "CAT062": "Latitude StdDev",
                     "RefTraj": "Latitude StdDev"
                 },
+                "description": "Standard deviation of the latitude component of the WGS-84 position",
                 "group": "Accuracy",
                 "name": "Latitude StdDev"
             }
@@ -303,6 +319,7 @@
                     "CAT062": "Latitude*",
                     "RefTraj": "Latitude"
                 },
+                "description": "Latitude of the position COMPASS uses, WGS-84",
                 "group": "Position",
                 "name": "Latitude"
             }
@@ -316,6 +333,7 @@
                     "CAT062": "Longitude StdDev",
                     "RefTraj": "Longitude StdDev"
                 },
+                "description": "Standard deviation of the longitude component of the WGS-84 position",
                 "group": "Accuracy",
                 "name": "Longitude StdDev"
             }
@@ -333,6 +351,7 @@
                     "CAT062": "Longitude*",
                     "RefTraj": "Longitude"
                 },
+                "description": "Longitude of the position COMPASS uses, WGS-84",
                 "group": "Position",
                 "name": "Longitude"
             }
@@ -345,6 +364,7 @@
                     "CAT062": "MLAT Update Age",
                     "RefTraj": "MLAT Update Age"
                 },
+                "description": "Age of the last MLAT detection used to update the track",
                 "group": "Ages",
                 "name": "MLAT Update Age"
             }
@@ -358,6 +378,7 @@
                     "CAT048": "Military Emergency",
                     "CAT062": "Military Emergency"
                 },
+                "description": "Military emergency: 0 no, 1 yes",
                 "group": "Warning/Alert",
                 "name": "Military Emergency"
             }
@@ -371,6 +392,7 @@
                     "CAT048": "Military Identification",
                     "CAT062": "Military Identification"
                 },
+                "description": "Military identification: 0 no, 1 yes",
                 "group": "Secondary Identification",
                 "name": "Military Identification"
             }
@@ -384,6 +406,7 @@
                     "CAT062": "Mode 3/A Age",
                     "RefTraj": "Mode 3/A Age"
                 },
+                "description": "Age of the last Mode 3/A code update",
                 "group": "Ages",
                 "name": "Mode 3/A Age"
             }
@@ -401,6 +424,7 @@
                     "CAT062": "Mode 3/A Code",
                     "RefTraj": "Mode 3/A Code"
                 },
+                "description": "Mode 3/A code",
                 "group": "Secondary Identification",
                 "name": "Mode 3/A Code"
             }
@@ -418,6 +442,7 @@
                     "CAT062": "Mode 3/A Garbled",
                     "RefTraj": "Mode 3/A Garbled"
                 },
+                "description": "Mode 3/A code garbled: 0 default, 1 garbled code",
                 "group": "Secondary Identification",
                 "name": "Mode 3/A Garbled"
             }
@@ -433,6 +458,7 @@
                     "CAT021": "Mode 3/A Smoothed",
                     "CAT048": "Mode 3/A Smoothed"
                 },
+                "description": "Mode 3/A code smoothed: 0 derived from the last transponder reply, 1 not extracted during the last update",
                 "group": "Secondary Identification",
                 "name": "Mode 3/A Smoothed"
             }
@@ -450,6 +476,7 @@
                     "CAT062": "Mode 3/A Valid",
                     "RefTraj": "Mode 3/A Valid"
                 },
+                "description": "Mode 3/A code validated: 0 not validated, 1 validated",
                 "group": "Secondary Identification",
                 "name": "Mode 3/A Valid"
             }
@@ -467,6 +494,7 @@
                     "CAT062": "Mode C Code",
                     "RefTraj": "Mode C Code"
                 },
+                "description": "Flight level from Mode C or barometric altitude",
                 "group": "Altitude",
                 "name": "Mode C Code"
             }
@@ -483,6 +511,7 @@
                     "CAT062": "Mode C Garbled LM",
                     "RefTraj": "Mode C Garbled"
                 },
+                "description": "Mode C code garbled: 0 default, 1 garbled code",
                 "group": "Altitude",
                 "name": "Mode C Garbled"
             }
@@ -499,6 +528,7 @@
                     "CAT062": "Mode C Valid LM",
                     "RefTraj": "Mode C Valid"
                 },
+                "description": "Mode C code validated: 0 not validated, 1 validated",
                 "group": "Altitude",
                 "name": "Mode C Valid"
             }
@@ -511,6 +541,7 @@
                     "CAT020": "Mode S Specific Service Capability",
                     "CAT048": "Mode S Specific Service Capability"
                 },
+                "description": "Mode S specific service capability: 0 no, 1 yes",
                 "group": "Secondary Identification",
                 "name": "Mode S Specific Service Capability"
             }
@@ -523,6 +554,7 @@
                     "CAT062": "Mode S Update Age",
                     "RefTraj": "Mode S Update Age"
                 },
+                "description": "Age of the last Mode S detection used to update the track",
                 "group": "Ages",
                 "name": "Mode S Update Age"
             }
@@ -547,6 +579,7 @@
                     "CAT062": "PSR Update Age",
                     "RefTraj": "PSR Update Age"
                 },
+                "description": "Age of the last primary detection used to update the track",
                 "group": "Ages",
                 "name": "PSR Update Age"
             }
@@ -559,6 +592,7 @@
                     "CAT001": "RDP Chain",
                     "CAT048": "RDP Chain"
                 },
+                "description": "Radar data processing chain: 0 chain 1, 1 chain 2",
                 "group": "Origin",
                 "name": "RDP Chain"
             }
@@ -572,6 +606,7 @@
                     "CAT010": "Range",
                     "CAT048": "Range"
                 },
+                "description": "Range of the measured position in local polar coordinates",
                 "group": "Position",
                 "name": "Range"
             }
@@ -597,6 +632,7 @@
                     "CAT065": "SAC",
                     "RefTraj": "SAC"
                 },
+                "description": "System area code of the data source",
                 "group": "Origin",
                 "name": "SAC"
             }
@@ -622,6 +658,7 @@
                     "CAT065": "SIC",
                     "RefTraj": "SIC"
                 },
+                "description": "System identification code of the data source",
                 "group": "Origin",
                 "name": "SIC"
             }
@@ -639,6 +676,7 @@
                     "CAT062": "SPI",
                     "RefTraj": "SPI"
                 },
+                "description": "Special position identification: 0 absent, 1 present",
                 "group": "Secondary Identification",
                 "name": "SPI"
             }
@@ -651,6 +689,7 @@
                     "CAT062": "SSR Update Age",
                     "RefTraj": "SSR Update Age"
                 },
+                "description": "Age of the last secondary detection used to update the track",
                 "group": "Ages",
                 "name": "SSR Update Age"
             }
@@ -665,6 +704,7 @@
                     "CAT063": "Service Identification",
                     "CAT065": "Service Identification"
                 },
+                "description": "Identification of the service provided to one or more users",
                 "group": "Origin",
                 "name": "Service Identification"
             }
@@ -681,6 +721,7 @@
                     "CAT048": "Simulated",
                     "CAT062": "Simulated"
                 },
+                "description": "Simulated: 0 actual target report or track, 1 simulated",
                 "group": "Type",
                 "name": "Simulated"
             }
@@ -696,6 +737,7 @@
                     "CAT021": "Test",
                     "CAT048": "Test"
                 },
+                "description": "Test target: 0 real target report, 1 test target",
                 "group": "Type",
                 "name": "Test"
             }
@@ -721,6 +763,7 @@
                     "CAT065": "Time of Day",
                     "RefTraj": "Time of Day"
                 },
+                "description": "Time of day COMPASS uses for the record, since midnight (UTC)",
                 "group": "Time",
                 "name": "Time of Day"
             }
@@ -746,6 +789,7 @@
                     "CAT065": "Timestamp",
                     "RefTraj": "Timestamp"
                 },
+                "description": "Timestamp from the time of day and the calendar date",
                 "group": "Time",
                 "name": "Timestamp"
             }
@@ -758,6 +802,7 @@
                     "CAT062": "Track Age",
                     "RefTraj": "Track Age"
                 },
+                "description": "Time since the track was initiated",
                 "group": "Ages",
                 "name": "Track Age"
             }
@@ -775,6 +820,7 @@
                     "CAT062": "Track Angle",
                     "RefTraj": "Track Angle"
                 },
+                "description": "Track angle (direction of movement) clockwise from north",
                 "group": "Movement",
                 "name": "Track Angle"
             }
@@ -787,6 +833,7 @@
                     "CAT062": "Track Begin",
                     "RefTraj": "Track Begin"
                 },
+                "description": "Track begin: 1 first message transmitted for the track",
                 "group": "Track",
                 "name": "Track Begin"
             }
@@ -800,6 +847,7 @@
                     "CAT048": "Track Climbing/Descending",
                     "CAT062": "MOM Vertical Rate"
                 },
+                "description": "Vertical movement of the track: 0 maintaining (level), 1 climbing, 2 descending, 3 invalid (undetermined)",
                 "group": "Movement",
                 "name": "Track Climbing/Descending"
             }
@@ -830,6 +878,7 @@
                     "CAT062": "Confirmed",
                     "RefTraj": "Confirmed"
                 },
+                "description": "Track confirmed: 0 tentative track (initiation phase), 1 confirmed track",
                 "group": "Track",
                 "name": "Track Confirmed"
             }
@@ -859,6 +908,7 @@
                     "CAT062": "Track End",
                     "RefTraj": "Track End"
                 },
+                "description": "Track end: 1 last message transmitted for the track",
                 "group": "Track",
                 "name": "Track End"
             }
@@ -873,6 +923,7 @@
                     "CAT020": "Track Ghost Target",
                     "CAT048": "Track Ghost Target"
                 },
+                "description": "Ghost target track: 0 true target, 1 ghost target",
                 "group": "Track",
                 "name": "Track Ghost Target"
             }
@@ -890,6 +941,7 @@
                     "CAT062": "Ground Speed",
                     "RefTraj": "Ground Speed"
                 },
+                "description": "Ground speed of the track",
                 "group": "Movement",
                 "name": "Track Groundspeed"
             }
@@ -904,6 +956,7 @@
                     "CAT020": "Track Horizontal Manoeuvre",
                     "CAT048": "Track Horizontal Manoeuvre"
                 },
+                "description": "Horizontal manoeuvre sensed: 0 no, 1 yes",
                 "group": "Track",
                 "name": "Track Horizontal Manoeuvre"
             }
@@ -921,6 +974,7 @@
                     "CAT062": "Track Number",
                     "RefTraj": "Track Number"
                 },
+                "description": "Track (or plot) number, identifies a track within the track file of the data source",
                 "group": "Track",
                 "name": "Track Number"
             }
@@ -933,6 +987,7 @@
                     "CAT001": "Track Sensor Types",
                     "CAT048": "Track Sensor Types"
                 },
+                "description": "Type of sensors maintaining the track: 0 combined, 1 PSR, 2 SSR/Mode S, 3 invalid",
                 "group": "Track",
                 "name": "Track Sensor Types"
             }
@@ -945,6 +1000,7 @@
                     "CAT020": "Transponder Com. Capability",
                     "CAT048": "Transponder Com. Capability"
                 },
+                "description": "Communications capability of the Mode S transponder",
                 "group": "Secondary Identification",
                 "name": "Transponder Com. Capability"
             }
@@ -975,6 +1031,7 @@
                     "CAT062": "UTN",
                     "RefTraj": "UTN"
                 },
+                "description": "Unique target number, assigned by the reconstructor",
                 "group": "Track",
                 "name": "UTN"
             }
@@ -989,6 +1046,7 @@
                     "CAT062": "Vx",
                     "RefTraj": "Vx"
                 },
+                "description": "Calculated velocity in Cartesian coordinates, x component",
                 "group": "Movement",
                 "name": "Vx"
             }
@@ -1003,6 +1061,7 @@
                     "CAT062": "Vy",
                     "RefTraj": "Vy"
                 },
+                "description": "Calculated velocity in Cartesian coordinates, y component",
                 "group": "Movement",
                 "name": "Vy"
             }
@@ -1017,6 +1076,7 @@
                     "CAT062": "X StdDev",
                     "RefTraj": "X StdDev"
                 },
+                "description": "Standard deviation of the x component of the Cartesian position",
                 "group": "Accuracy",
                 "name": "X StdDev"
             }
@@ -1033,6 +1093,7 @@
                     "CAT062": "X",
                     "RefTraj": "X"
                 },
+                "description": "X component of the position in Cartesian coordinates",
                 "group": "Position",
                 "name": "X"
             }
@@ -1061,6 +1122,7 @@
                     "CAT062": "Y StdDev",
                     "RefTraj": "Y StdDev"
                 },
+                "description": "Standard deviation of the y component of the Cartesian position",
                 "group": "Accuracy",
                 "name": "Y StdDev"
             }
@@ -1077,6 +1139,7 @@
                     "CAT062": "Y",
                     "RefTraj": "Y"
                 },
+                "description": "Y component of the position in Cartesian coordinates",
                 "group": "Position",
                 "name": "Y"
             }
@@ -1102,6 +1165,7 @@
                     "CAT065": "Line ID",
                     "RefTraj": "Line ID"
                 },
+                "description": "Communication line ID the record was received on",
                 "group": "Origin",
                 "name": "Line ID"
             }
@@ -1127,6 +1191,7 @@
                     "CAT065": "Record Number",
                     "RefTraj": "Record Number"
                 },
+                "description": "Unique record id, starting with 0 for every new recording",
                 "group": "Origin",
                 "name": "Record Number"
             }
@@ -1143,6 +1208,7 @@
                     "CAT048": "Record Data",
                     "CAT062": "Record Data"
                 },
+                "description": "Original ASTERIX record bytes in hexadecimal",
                 "group": "Origin",
                 "name": "Record Data"
             }
@@ -1171,6 +1237,7 @@
                     "CAT062": "X/Y StdDev Max",
                     "RefTraj": "X/Y StdDev Max"
                 },
+                "description": "Maximum position standard deviation, the larger of X and Y StdDev, for ADS-B derived from the position quality",
                 "group": "Accuracy",
                 "name": "X/Y StdDev Max"
             }
@@ -1195,6 +1262,7 @@
                     "CAT063": "Recording Time",
                     "CAT065": "Recording Time"
                 },
+                "description": "Recording time of the record's frame or packet, since midnight",
                 "group": "Time",
                 "name": "Recording Time"
             }
@@ -1219,6 +1287,7 @@
                     "CAT063": "Recording Day",
                     "CAT065": "Recording Day"
                 },
+                "description": "Recording day counter of the record's frame, 0 at the start of the recording",
                 "group": "Time",
                 "name": "Recording Day"
             }
@@ -1243,6 +1312,7 @@
                     "CAT063": "Recording Date",
                     "CAT065": "Recording Date"
                 },
+                "description": "UTC date of the record's frame or packet as YYYYMMDD",
                 "group": "Time",
                 "name": "Recording Date"
             }
@@ -1257,6 +1327,7 @@
                     "CAT021": "Position Source",
                     "CAT062": "Position Source"
                 },
+                "description": "1-based index of the candidate that supplied the position COMPASS uses",
                 "group": "Position",
                 "name": "Position Source"
             }
@@ -1281,6 +1352,7 @@
                     "CAT063": "Time of Day Source",
                     "CAT065": "Time of Day Source"
                 },
+                "description": "1-based index of the candidate that supplied the time of day COMPASS uses",
                 "group": "Time",
                 "name": "Time of Day Source"
             }

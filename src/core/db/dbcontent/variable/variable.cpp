@@ -25,6 +25,8 @@
 
 #include <json.hpp>
 
+#include <boost/algorithm/string/replace.hpp>
+
 #include <algorithm>
 
 
@@ -508,9 +510,40 @@ void Variable::name(const std::string& name)
 //    return dbcontent_->currentMetaTable();
 //}
 
-std::string Variable::info() const
+std::string Variable::info(bool html) const
 {
     std::ostringstream ss;
+
+    const std::string unit = dimensionUnitStr().size() ? dimensionUnitStr() : "-";
+
+    if (html)
+    {
+        auto addRow = [ & ] (const std::string& label, const std::string& value)
+        {
+            std::string html_value = Utils::String::escapeHtml(value);
+            boost::replace_all(html_value, "\n", "<br>");
+
+            ss << "<tr><td valign=\"top\" style=\"padding-right: 8px;\"><b>" << label << ":</b></td><td>"
+               << html_value << "</td></tr>";
+        };
+
+        // starts with a tag => shown as rich text in tooltips, borderless table => aligned values
+        ss << "<table cellspacing=\"0\" cellpadding=\"1\">";
+
+        addRow("Name", name_);
+
+        if (hasShortName())
+            addRow("Short Name", shortName());
+
+        addRow("Description", description());
+        addRow("Origin", originInfo());
+        addRow("Data Type", dataTypeString());
+        addRow("Unit", unit);
+
+        ss << "</table>";
+
+        return ss.str();
+    }
 
     ss << "Name: '" << name_ << "'" << endl;
 
@@ -520,7 +553,7 @@ std::string Variable::info() const
     ss << "Description: " << description() << endl;
     ss << "Origin: " << originInfo() << endl;
     ss << "Data Type: " << dataTypeString() << endl;
-    ss << "Unit: " << dimensionUnitStr() << endl;
+    ss << "Unit: " << unit << endl;
 
 //    QTextEdit* description_edit_ {nullptr};
 //    VariableDataTypeComboBox* type_combo_ {nullptr};

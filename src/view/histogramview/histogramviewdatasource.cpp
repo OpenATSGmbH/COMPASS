@@ -89,11 +89,6 @@ void HistogramViewDataSource::checkSubConfigurables()
     {
         createSubConfigurableFromConfig("VariableOrderedSet", "VariableOrderedSet0");
         traced_assert(set_);
-
-        DBContentManager& dbcont_man = view_->viewManager().dbContentManager();
-
-        if (dbcont_man.existsMetaVariable("rec_num"))
-            set_->add(dbcont_man.metaVariable("rec_num"));
     }
 }
 

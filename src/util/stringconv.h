@@ -138,6 +138,7 @@ extern bool replace(std::string& str, const std::string& from, const std::string
 extern int compareVersions(const std::string& v1_str, const std::string& v2_str);
 
 extern std::string latexString(std::string str);
+extern std::string escapeHtml(std::string str); // escapes &, <, >, " for rich text
 
 extern std::string ipFromString(const std::string& name);
 extern unsigned int portFromString(const std::string& name);

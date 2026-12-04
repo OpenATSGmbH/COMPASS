@@ -19,6 +19,7 @@
 #include "dbcontentitemmodel.h"
 #include "dbcontentitemprovider.h"
 
+#include "filterfield.h"
 #include "waitspinner.h"
 #include "files.h"
 #include "traced_assert.h"
@@ -28,7 +29,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QKeyEvent>
 #include <QSortFilterProxyModel>
 #include <QStandardItemModel>
 #include <QToolButton>
@@ -45,6 +45,29 @@ DBContentItemView::DBContentItemView(DBContentItemModel& model, QWidget* parent)
     QVBoxLayout* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(2);
+
+    // between model and view: passes the in-place row updates on => selection and scroll position stay
+    proxy_model_ = new QSortFilterProxyModel(this);
+    proxy_model_->setSourceModel(&model_);
+    proxy_model_->setFilterCaseSensitivity(Qt::CaseInsensitive);
+    proxy_model_->setFilterKeyColumn(-1); // all columns, e.g. the identification of the UTN mode
+
+    // Item tree view (added to the layout below the filter field)
+    tree_view_ = new QTreeView(this);
+    tree_view_->setObjectName("item_tree");
+    tree_view_->setModel(proxy_model_);
+    tree_view_->setRootIsDecorated(false);
+    //flat list of same-height rows: skips the per-row size hint computation
+    //(which queries the model for each item) on every model reset
+    tree_view_->setUniformRowHeights(true);
+    tree_view_->setContextMenuPolicy(Qt::CustomContextMenu);
+
+    connect(tree_view_, &QTreeView::customContextMenuRequested, this, &DBContentItemView::contextMenuSlot);
+
+    connect(tree_view_, &QTreeView::doubleClicked, this, [ this ] (const QModelIndex& index)
+    {
+        model_.itemDoubleClickedSlot(proxy_model_->mapToSource(index));
+    });
 
     // Grouping combo - populated before connecting to avoid spurious setGrouping() calls
     QHBoxLayout* grouping_layout = new QHBoxLayout();
@@ -70,16 +93,13 @@ DBContentItemView::DBContentItemView(DBContentItemModel& model, QWidget* parent)
 
     grouping_layout->addWidget(grouping_box_);
 
-    // opens / closes the filter field (Ctrl+F opens it, Escape closes it, see eventFilter())
-    filter_button_ = new QToolButton(this);
-    filter_button_->setIcon(Utils::Files::IconProvider::getIcon("filter.png"));
-    filter_button_->setCheckable(true);
-    filter_button_->setAutoRaise(true);
-    filter_button_->setToolTip("Filter items (Ctrl+F)");
+    // filter: lists only the items whose name (or identification) matches, button opens / closes the field
+    filter_field_ = new FilterField(tree_view_, "items", this);
+    filter_field_->watch(grouping_box_);
 
-    connect(filter_button_, &QToolButton::toggled, this, &DBContentItemView::setFilterVisible);
+    connect(filter_field_, &FilterField::filterChangedSignal, this, &DBContentItemView::filterChangedSlot);
 
-    grouping_layout->addWidget(filter_button_);
+    grouping_layout->addWidget(filter_field_->button());
 
     // wait icon while the list shows the items of the previous data (reload)
     stale_spinner_ = new WaitSpinnerWidget(this);
@@ -89,94 +109,12 @@ DBContentItemView::DBContentItemView(DBContentItemModel& model, QWidget* parent)
     updateStaleIndication();
 
     layout->addLayout(grouping_layout);
+    layout->addWidget(filter_field_->edit());
 
-    // filter: lists only the items whose name (or identification) matches
-    filter_edit_ = new QLineEdit(this);
-    filter_edit_->setPlaceholderText("Filter items (* and ? as wildcards, Escape closes)");
-    filter_edit_->setClearButtonEnabled(true);
-    filter_edit_->setVisible(false); // opened by the filter button
-
-    connect(filter_edit_, &QLineEdit::textChanged, this, &DBContentItemView::filterChangedSlot);
-
-    layout->addWidget(filter_edit_);
-
-    // between model and view: passes the in-place row updates on => selection and scroll position stay
-    proxy_model_ = new QSortFilterProxyModel(this);
-    proxy_model_->setSourceModel(&model_);
-    proxy_model_->setFilterCaseSensitivity(Qt::CaseInsensitive);
-    proxy_model_->setFilterKeyColumn(-1); // all columns, e.g. the identification of the UTN mode
-
-    // Item tree view
-    tree_view_ = new QTreeView(this);
-    tree_view_->setObjectName("item_tree");
-    tree_view_->setModel(proxy_model_);
-    tree_view_->setRootIsDecorated(false);
-    //flat list of same-height rows: skips the per-row size hint computation
-    //(which queries the model for each item) on every model reset
-    tree_view_->setUniformRowHeights(true);
-    tree_view_->setContextMenuPolicy(Qt::CustomContextMenu);
-
-    connect(tree_view_, &QTreeView::customContextMenuRequested, this, &DBContentItemView::contextMenuSlot);
-
-    connect(tree_view_, &QTreeView::doubleClicked, this, [ this ] (const QModelIndex& index)
-    {
-        model_.itemDoubleClickedSlot(proxy_model_->mapToSource(index));
-    });
-    
     connect(&model_.provider(), &DBContentItemProvider::groupingChangedSignal,
             this, &DBContentItemView::updateGrouping);
 
     layout->addWidget(tree_view_);
-
-    // Ctrl+F / Escape on whichever child has the focus
-    for (QWidget* w : std::initializer_list<QWidget*>{ grouping_box_, filter_button_, filter_edit_, tree_view_ })
-        w->installEventFilter(this);
-}
-
-/**
- * Ctrl+F (open the filter) and Escape in the filter field (close it), whenever the focus is inside the widget.
- * Notice: Taken via the ShortcutOverride => wins over window wide shortcuts with the same keys (e.g. a menu
- * Ctrl+F added later), which then still work everywhere else.
- */
-bool DBContentItemView::eventFilter(QObject* obj, QEvent* event)
-{
-    if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress)
-        return QWidget::eventFilter(obj, event);
-
-    auto* key_event = static_cast<QKeyEvent*>(event);
-
-    const bool open  = key_event->matches(QKeySequence::Find);
-    const bool close = obj == filter_edit_ &&
-                       key_event->key() == Qt::Key_Escape &&
-                       key_event->modifiers() == Qt::NoModifier;
-
-    if (!open && !close)
-        return QWidget::eventFilter(obj, event);
-
-    // claim the key => it arrives as a key press instead of triggering a shortcut
-    if (event->type() == QEvent::ShortcutOverride)
-    {
-        event->accept();
-        return true;
-    }
-
-    if (open)
-        openFilter();
-    else
-        filter_button_->setChecked(false);
-
-    return true;
-}
-
-/**
- * Opens the filter field if closed, focuses it and selects its text => it can be overwritten right away.
- */
-void DBContentItemView::openFilter()
-{
-    filter_button_->setChecked(true);
-
-    filter_edit_->setFocus();
-    filter_edit_->selectAll();
 }
 
 /**
@@ -204,27 +142,7 @@ void DBContentItemView::filterChangedSlot(const QString& text)
  */
 void DBContentItemView::clearFilter()
 {
-    filter_button_->setChecked(false);
-    filter_edit_->clear();
-}
-
-/**
- * Opens the filter field with the focus, or closes it: a closed field filters nothing (cleared), the focus
- * goes to the list so Ctrl+F still reaches the widget.
- */
-void DBContentItemView::setFilterVisible(bool visible)
-{
-    filter_edit_->setVisible(visible);
-
-    if (visible)
-    {
-        filter_edit_->setFocus();
-        filter_edit_->selectAll();
-        return;
-    }
-
-    filter_edit_->clear();
-    tree_view_->setFocus();
+    filter_field_->clear();
 }
 
 /**

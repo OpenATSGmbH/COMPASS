@@ -407,11 +407,11 @@ QVariant AllBufferTableModel::dataColumnTooltip(unsigned int data_col) const
     if (definition.first == META_OBJECT_NAME)
     {
         if (dbcont_man.existsMetaVariable(definition.second))
-            return QString::fromStdString(dbcont_man.metaVariable(definition.second).info());
+            return QString::fromStdString(dbcont_man.metaVariable(definition.second).info(true));
     }
     else if (dbcont_man.existsDBContent(definition.first)
              && dbcont_man.dbContent(definition.first).hasVariable(definition.second))
-        return QString::fromStdString(dbcont_man.dbContent(definition.first).variable(definition.second).info());
+        return QString::fromStdString(dbcont_man.dbContent(definition.first).variable(definition.second).info(true));
 
     return QVariant();
 }

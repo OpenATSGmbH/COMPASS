@@ -141,7 +141,8 @@ class Variable : public QObject, public Property, public Configurable
     const std::string& group() const { return group_; }
     void group(const std::string& group) { group_ = group; }
 
-    std::string info() const;
+    /// name, short name, description, origin, data type and unit, as lines or as html table
+    std::string info(bool html = false) const;
 
     std::string dbColumnName() const;
     void dbColumnName(const std::string& value);

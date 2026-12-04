@@ -54,9 +54,13 @@ public:
     std::string name() const;
     void name(const std::string& name);
 
-    std::string description() const;
-    /// name, data type, description and the origin per content
-    std::string info() const;
+    const std::string& description() const { return description_; }
+    void description(const std::string& description) { description_ = description; }
+
+    /// the variable per content with its origin, as lines or as html table
+    std::string content(bool html = false) const;
+    /// name, short name, description, data type and the content
+    std::string info(bool html = false) const;
 
     /// the short name of the members when they agree, else empty
     std::string shortName() const;
@@ -79,7 +83,7 @@ public:
 
 protected:
     std::string name_;
-    std::string description_;
+    std::string description_; // optional in the config
     std::string group_;
 
     nlohmann::json dbcont_variables_; // dbcont name -> var name
@@ -87,8 +91,6 @@ protected:
     DBContentManager& object_manager_;
 
     std::map<std::string, Variable&> variables_; // dbcont name -> var
-
-    void updateDescription();
 
     void checkSubVariables();
 };

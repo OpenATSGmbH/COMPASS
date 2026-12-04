@@ -88,11 +88,6 @@ void ScatterPlotViewDataSource::checkSubConfigurables()
     {
         createSubConfigurableFromConfig("VariableOrderedSet", "VariableOrderedSet0");
         traced_assert(set_);
-
-        DBContentManager& dbcont_man = set_->dbContentManager();
-
-        if (dbcont_man.existsMetaVariable("rec_num"))
-            set_->add(dbcont_man.metaVariable("rec_num"));
     }
 }
 

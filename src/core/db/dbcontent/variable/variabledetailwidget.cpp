@@ -70,7 +70,7 @@ VariableDetailWidget::VariableDetailWidget(DBContentManager& dbcont_man, QWidget
     description_edit_ = new QTextEdit();
     description_edit_->setWordWrapMode(QTextOption::WrapMode::WrapAnywhere);
     connect(description_edit_, &QTextEdit::textChanged, this, &VariableDetailWidget::descriptionChangedSlot);
-    form_layout->addRow("Comment", description_edit_);
+    form_layout->addRow("Description", description_edit_);
 
     // origin, data item, inputs or candidate list: set by the definition files, shown read only
     origin_edit_ = new QLineEdit();
@@ -130,7 +130,7 @@ void VariableDetailWidget::show(Variable& variable)
     description_edit_->setEnabled(true);
 
     origin_edit_->setText(variable.originInfo().c_str());
-    origin_edit_->setToolTip(variable.info().c_str());
+    origin_edit_->setToolTip(variable.info(true).c_str());
     origin_edit_->setEnabled(true);
 
     {

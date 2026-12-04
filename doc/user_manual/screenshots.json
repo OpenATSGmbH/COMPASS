@@ -119,7 +119,7 @@
             "images": [
                 {
                     "file": "ui/config/figures/configuration_show_content.png",
-                    "dirty": false,
+                    "dirty": true,
                     "used": true,
                     "used_in": [
                         "ui/config/ui_configuration_show_content.tex:10"

@@ -27,6 +27,7 @@
 #include <boost/date_time/posix_time/ptime.hpp>
 
 class DBContentManager;
+class FilterField;
 
 class QTableView;
 class QSortFilterProxyModel;
@@ -75,6 +76,7 @@ public slots:
 
     //void currentRowChanged(const QModelIndex& current, const QModelIndex& previous);
     void selectionChanged(const QItemSelection& selected, const QItemSelection& deselected);
+    void filterChangedSlot(const QString& text);
 
     void loadingDoneSlot();
 
@@ -94,6 +96,7 @@ public:
     void loadingDone() override final;
 
     void resizeColumnsToContents();
+    void clearFilter();
 
     void createTargetEvalMenu(QMenu& menu, 
                               const std::set<unsigned int>& utns,
@@ -129,6 +132,9 @@ protected:
 
     QTableView* table_view_{nullptr};
     QSortFilterProxyModel* proxy_model_{nullptr};
+    FilterField* filter_field_{nullptr};
+
+    bool filter_changing_ = false; // filter is being applied => selection changes don't reach the views
 
     std::set<unsigned int> selectedUTNs() const;
 };

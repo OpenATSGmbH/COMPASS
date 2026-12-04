@@ -22,8 +22,12 @@
 #include "dbcontent/dbcontent.h"
 #include "dbcontent/dbcontentmanager.h"
 #include "dbcontent/variable/variable.h"
+#include "stringconv.h"
+
+#include <boost/algorithm/string/replace.hpp>
 
 using namespace std;
+using Utils::String::escapeHtml;
 
 namespace dbContent
 {
@@ -33,6 +37,7 @@ MetaVariable::MetaVariable(nlohmann::json& config, DBContentManager* parent)
       object_manager_(*parent)
 {
     registerParameter("name", &name_, std::string());
+    registerParameter("description", &description_, std::string());
     registerParameter("group", &group_, std::string());
     registerParameter("dbcont_variables", &dbcont_variables_, nlohmann::json::object());
 
@@ -78,7 +83,6 @@ MetaVariable::MetaVariable(nlohmann::json& config, DBContentManager* parent)
     }
 
     checkSubVariables();
-    updateDescription();
 }
 
 MetaVariable::~MetaVariable()
@@ -122,8 +126,6 @@ void MetaVariable::removeVariable(const std::string& dbcontent_name)
     
     dbcont_variables_.erase(dbcontent_name);
     variables_.erase(dbcontent_name);
-
-    updateDescription();
 }
 
 void MetaVariable::addVariable(const std::string& dbcontent_name, const std::string& dbcontvariable_name)
@@ -145,8 +147,6 @@ void MetaVariable::addVariable(Variable& var)
     // both maps, the names are written back to the config
     dbcont_variables_[dbcontent_name] = var.name();
     variables_.insert(std::pair<std::string, Variable&>(dbcontent_name, var));
-
-    updateDescription();
 }
 
 bool MetaVariable::uses(const Variable& variable)
@@ -162,22 +162,83 @@ std::string MetaVariable::name() const { return name_; }
 
 void MetaVariable::name(const std::string& name) { name_ = name; }
 
-std::string MetaVariable::description() const { return description_; }
-
-std::string MetaVariable::info() const
+std::string MetaVariable::content(bool html) const
 {
     std::ostringstream ss;
 
-    ss << "Name: '" << name_ << "'" << endl;
+    if (!html)
+    {
+        for (const auto& var_it : variables_)
+            ss << var_it.first << ": " << var_it.second.name() << " " << var_it.second.originInfo() << endl;
 
-    if (hasShortName())
-        ss << "Short Name: " << shortName() << endl;
+        return ss.str();
+    }
 
-    ss << "Data Type: " << (hasVariables() ? dataTypeString() : std::string()) << endl;
-    ss << "Description: " << description() << endl;
+    if (!hasVariables())
+        return "";
+
+    // no borders, right padding => space between the columns
+    const std::string td = "<td style=\"padding-right: 12px;\">";
+
+    ss << "<table cellspacing=\"0\" cellpadding=\"1\">"
+       << "<tr>" << td << "<b>DBContent</b></td>" << td << "<b>Variable</b></td>" << td << "<b>Origin</b></td></tr>";
 
     for (const auto& var_it : variables_)
-        ss << var_it.first << ": " << var_it.second.name() << ", " << var_it.second.originInfo() << endl;
+        ss << "<tr>" << td << escapeHtml(var_it.first) << "</td>" << td << escapeHtml(var_it.second.name())
+           << "</td>" << td << escapeHtml(var_it.second.originInfo()) << "</td></tr>";
+
+    ss << "</table>";
+
+    return ss.str();
+}
+
+std::string MetaVariable::info(bool html) const
+{
+    std::ostringstream ss;
+
+    const std::string data_type = hasVariables() ? dataTypeString() : std::string();
+
+    if (!html)
+    {
+        ss << "Name: '" << name_ << "'" << endl;
+
+        if (hasShortName())
+            ss << "Short Name: " << shortName() << endl;
+
+        ss << "Data Type: " << data_type << endl;
+        ss << "Description: " << description_ << endl;
+        ss << content(false);
+
+        return ss.str();
+    }
+
+    auto addRow = [ & ] (const std::string& label, const std::string& value)
+    {
+        std::string html_value = escapeHtml(value);
+        boost::replace_all(html_value, "\n", "<br>");
+
+        ss << "<tr><td valign=\"top\" style=\"padding-right: 8px;\"><b>" << label << ":</b></td><td>"
+           << html_value << "</td></tr>";
+    };
+
+    // starts with a tag => shown as rich text in tooltips, borderless table => aligned values
+    ss << "<table cellspacing=\"0\" cellpadding=\"1\">";
+
+    addRow("Name", name_);
+
+    if (hasShortName())
+        addRow("Short Name", shortName());
+
+    addRow("Data Type", data_type);
+    addRow("Description", description_);
+
+    // empty row => spacing before the variables table
+    if (hasVariables())
+        ss << "<tr><td>&nbsp;</td></tr>";
+
+    ss << "</table>";
+
+    ss << content(true);
 
     return ss.str();
 }
@@ -285,23 +346,6 @@ bool MetaVariable::hasDBContent() const
     }
 
     return false;
-}
-
-void MetaVariable::updateDescription()
-{
-    description_ = "";
-
-    for (auto& variable_it : variables_)
-    {
-        description_ += "For " + variable_it.first +" ("+ variable_it.second.dataTypeString()+"):\n";
-        description_ += variable_it.second.info() + "\n\n";
-    }
-
-    for (auto dbcont_it = object_manager_.begin(); dbcont_it != object_manager_.end(); ++dbcont_it)
-    {
-        if (variables_.count(dbcont_it->first) == 0)
-            description_ += dbcont_it->first + ": Not defined\n";
-    }
 }
 
 void MetaVariable::checkSubVariables()

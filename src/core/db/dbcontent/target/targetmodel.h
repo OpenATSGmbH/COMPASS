@@ -149,6 +149,7 @@ public:
     const std::vector<int>& modeSColumns() const { return mode_s_columns_; }
     const std::vector<int>& modeACColumns() const { return mode_ac_columns_; }
     const std::vector<int>& adsbColumns() const { return adsb_columns_; }
+    const std::vector<int>& filterColumns() const { return filter_columns_; }
 
     bool showMainColumns() { return show_main_columns_; }
     bool showEvalColumns() { return show_eval_columns_; }
@@ -186,6 +187,7 @@ protected:
     std::vector<int>          mode_s_columns_  { ColACIDs, ColACADs };
     std::vector<int>          mode_ac_columns_ { ColMode3A, ColModeCMin, ColModeCMax };
     std::vector<int>          adsb_columns_    { ColADSBCount, ColADSBMOPS };
+    std::vector<int>          filter_columns_  { ColUTN, ColComment, ColCategory, ColACIDs, ColACADs, ColMode3A }; // table filter
 
     bool show_main_columns_     = true;
     bool show_eval_columns_     = false;

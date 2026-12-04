@@ -571,14 +571,14 @@ std::string DBContentManager::variableDefinitionInfo(const std::string& var_dbco
                                                      const std::string& var_name)
 {
     if (var_dbcontent_name == META_OBJECT_NAME)
-        return existsMetaVariable(var_name) ? metaVariable(var_name).info() : "";
+        return existsMetaVariable(var_name) ? metaVariable(var_name).info(true) : ""; // shown as tooltip
 
     if (existsReportContent(var_dbcontent_name))
         return existsReportVariable(var_dbcontent_name, var_name)
                    ? reportContent(var_dbcontent_name).variable(var_name).info() : "";
 
     if (existsDBContent(var_dbcontent_name) && dbContent(var_dbcontent_name).hasVariable(var_name))
-        return dbContent(var_dbcontent_name).variable(var_name).info();
+        return dbContent(var_dbcontent_name).variable(var_name).info(true);
 
     return "";
 }
@@ -659,6 +659,10 @@ void DBContentManager::databaseClosedSlot()
         object.second->databaseClosedSlot();
 
     target_model_->clear();
+
+    // the filter belongs to the closed data
+    if (target_list_widget_)
+        target_list_widget_->clearFilter();
 
     emit associationStatusChangedSignal();
     emit dbContentStatusChanged();

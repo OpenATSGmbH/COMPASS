@@ -140,9 +140,9 @@ void VariableSelectionWidget::updateLabels()
 void VariableSelectionWidget::updateToolTip()
 {
     if (hasVariable())
-        setToolTip(selectedVariable().info().c_str());
+        setToolTip(selectedVariable().info(true).c_str());
     else if (hasMetaVariable())
-        setToolTip(selectedMetaVariable().info().c_str());
+        setToolTip(selectedMetaVariable().info(true).c_str());
     else if (unavailable_variable_selected_)
         setToolTip(QString::fromStdString("Variable '" + selected_variable_name_ + "' of '" + selected_object_name_
                                           + "' is not available in this database"));
