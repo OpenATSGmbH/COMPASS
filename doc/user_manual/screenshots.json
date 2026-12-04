@@ -3773,7 +3773,7 @@
                 },
                 {
                     "file": "flightdeck/targets/figures/filter_utns_done.png",
-                    "dirty": false,
+                    "dirty": true,
                     "used": true,
                     "used_in": [
                         "flightdeck/targets/targets.tex:267"
@@ -3812,7 +3812,7 @@
                 },
                 {
                     "file": "flightdeck/targets/figures/ui_targets.png",
-                    "dirty": false,
+                    "dirty": true,
                     "used": true,
                     "used_in": [
                         "flightdeck/targets/targets.tex:7"
@@ -3842,7 +3842,7 @@
                 },
                 {
                     "file": "flightdeck/targets/figures/ui_targets2.png",
-                    "dirty": false,
+                    "dirty": true,
                     "used": true,
                     "used_in": [
                         "flightdeck/targets/targets.tex:62"
@@ -3872,7 +3872,7 @@
                 },
                 {
                     "file": "flightdeck/targets/figures/ui_targets3.png",
-                    "dirty": false,
+                    "dirty": true,
                     "used": true,
                     "used_in": [
                         "flightdeck/targets/targets.tex:74"
