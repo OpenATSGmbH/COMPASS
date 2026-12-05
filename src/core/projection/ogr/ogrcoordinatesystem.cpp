@@ -27,6 +27,8 @@ OGRCoordinateSystem::OGRCoordinateSystem(unsigned int id, double latitude_deg, d
     : ProjectionCoordinateSystemBase(id, latitude_deg, longitude_deg, altitude_m)
 {
     wgs84_.SetWellKnownGeogCS("WGS84");
+    // coordinates are passed as (longitude, latitude), GDAL 3 expects (latitude, longitude) by default
+    wgs84_.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
     wgs84_ellispoid_semi_major_ = wgs84_.GetSemiMajor();
     wgs84_ellispoid_semi_minor_ = wgs84_.GetSemiMinor();
 

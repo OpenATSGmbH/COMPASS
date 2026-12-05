@@ -7,6 +7,7 @@ target_sources(compass_tests PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/test_latex_document.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_creator_registry.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_projection.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/test_projection_axis_order.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_nullablevector.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_buffer.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_dict_nullable_vector.cpp
