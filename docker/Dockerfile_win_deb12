@@ -262,8 +262,14 @@ RUN cd /opt/mingw/x86_64-w64-mingw32/include \
   && ln -s wininet.h WinInet.h \
   && ln -s shobjidl.h ShObjIdl.h
 
-# osgEarth 3.8.1 (tag), the world.tif test image is kept for tests. LERC is optional and skipped
-# when its package is missing
+# LERC 4.0.0 (Esri), osgEarth builds its osgdb_lerc plugin only if found: needed by the ArcGIS
+# elevation layers (e.g. WorldElevation3D/Terrain3D), their tiles are LERC
+RUN git clone --branch v4.0.0 --depth 1 https://github.com/Esri/lerc.git lerc-4.0.0 \
+  && cmake ${WIN_CMAKE} -DCMAKE_INSTALL_LIBDIR=lib -S lerc-4.0.0 -B lerc-build \
+  && cmake --build lerc-build && cmake --install lerc-build \
+  && rm -rf lerc-4.0.0 lerc-build
+
+# osgEarth 3.8.1 (tag), the world.tif test image is kept for tests
 RUN git clone --branch osgearth-3.8.1 --depth 1 --recurse-submodules https://github.com/pelicanmapping/osgearth.git osgearth-3.8.1 \
   && git -C osgearth-3.8.1 rev-parse HEAD > /opt/win64/osgearth_commit.txt \
   && mkdir -p /opt/win64/share/osgearth_test_data && cp osgearth-3.8.1/data/world.tif /opt/win64/share/osgearth_test_data/ \

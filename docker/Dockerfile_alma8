@@ -159,8 +159,14 @@ RUN if [ ! -e /usr/lib64/cmake/libzip ]; then \
     echo ')' >> /usr/lib64/cmake/libzip/libzip-config.cmake; \
     fi
 
-# osgEarth 3.8.1 (tag), LERC and the sqlite3 cache plugin are optional and skipped when their
-# packages are missing
+# LERC 4.0.0 (Esri), osgEarth builds its osgdb_lerc plugin only if found: needed by the ArcGIS
+# elevation layers (e.g. WorldElevation3D/Terrain3D), their tiles are LERC
+RUN git clone --branch v4.0.0 --depth 1 https://github.com/Esri/lerc.git lerc-4.0.0 \
+  && cmake -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release -S lerc-4.0.0 -B lerc-build \
+  && cmake --build lerc-build -j$(nproc) && cmake --install lerc-build \
+  && rm -rf lerc-4.0.0 lerc-build
+
+# osgEarth 3.8.1 (tag), the sqlite3 cache plugin is optional and skipped when its package is missing
 RUN git clone --branch osgearth-3.8.1 --depth 1 --recurse-submodules https://github.com/pelicanmapping/osgearth.git osgearth-3.8.1
 RUN mkdir osgearth-3.8.1/build
 RUN cd osgearth-3.8.1/build && cmake -DOSGEARTH_BUILD_TESTS=OFF -DOSGEARTH_BUILD_EXAMPLES=OFF -DBUILD_SHARED_LIBS=ON -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release ..
