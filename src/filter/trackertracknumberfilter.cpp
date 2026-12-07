@@ -29,6 +29,33 @@ using namespace Utils;
 using namespace nlohmann;
 using namespace dbContent;
 
+namespace
+{
+/// track numbers of one line as an SQL list ("1,2,3"), empty if there is no number or a value is not a number
+std::string trackNumberList(const std::string& values)
+{
+    std::string list;
+
+    for (auto& part : String::split(values, ','))
+    {
+        std::string value = String::trim(part);
+
+        if (value.empty()) // e.g. "1," while typing
+            continue;
+
+        if (value.find_first_not_of("0123456789") != std::string::npos)
+        {
+            logwrn << "skipping track numbers '" << values << "', '" << value << "' is not a number";
+            return "";
+        }
+
+        list += (list.empty() ? "" : ",") + value;
+    }
+
+    return list;
+}
+}
+
 TrackerTrackNumberFilter::TrackerTrackNumberFilter(nlohmann::json& config, FilterManager* parent, IDBVariableResolver& var_resolver)
     : DBFilter(config, false, parent, var_resolver)
 {
@@ -76,9 +103,11 @@ std::string TrackerTrackNumberFilter::getConditionString(const std::string& dbco
         {
             for (auto& line_it : ds_it.second)
             {
-                // Skip lines without configured track numbers - emitting
+                // Skip lines without valid track numbers - emitting
                 // "IN ()" would produce invalid SQL and crash the query.
-                if (String::trim(line_it.second).empty())
+                std::string tn_list = trackNumberList(line_it.second);
+
+                if (tn_list.empty())
                     continue;
 
                 if (!first_inside)
@@ -86,7 +115,7 @@ std::string TrackerTrackNumberFilter::getConditionString(const std::string& dbco
 
                 inner << " (" << ds_id_col << " = " << ds_it.first;
                 inner << " AND " << line_col << " = " << line_it.first;
-                inner << " AND " << tn_col << " IN (" << line_it.second << "))";
+                inner << " AND " << tn_col << " IN (" << tn_list << "))";
 
                 first_inside = false;
             }
@@ -136,7 +165,9 @@ FilterClause TrackerTrackNumberFilter::getClause(const std::string& dbcontent_na
     {
         for (auto& line_it : ds_it.second)
         {
-            if (String::trim(line_it.second).empty())
+            std::string tn_list = trackNumberList(line_it.second);
+
+            if (tn_list.empty())
                 continue;
 
             if (!first_inside)
@@ -144,7 +175,7 @@ FilterClause TrackerTrackNumberFilter::getClause(const std::string& dbcontent_na
 
             inner << " (" << ds_id_col << " = " << ds_it.first;
             inner << " AND " << line_col << " = " << line_it.first;
-            inner << " AND " << tn_col << " IN (" << line_it.second << "))";
+            inner << " AND " << tn_col << " IN (" << tn_list << "))";
 
             first_inside = false;
         }
