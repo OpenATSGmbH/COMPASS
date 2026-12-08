@@ -19,6 +19,7 @@
 #include "dbfilter.h"
 #include "idbvariableresolver.h"
 #include "stringconv.h"
+#include "timeconv.h"
 #include "global.h"
 #include "logger.h"
 
@@ -33,10 +34,113 @@
 #include <boost/algorithm/string/replace.hpp>
 
 #include "traced_assert.h"
+
+#include <algorithm>
+#include <cctype>
+#include <regex>
 #include <sstream>
+#include <stdexcept>
 
 using namespace Utils;
 using namespace std;
+
+namespace
+{
+
+const std::string not_null_value = "NOT NULL"; // value of IS / IS NOT besides NULL
+
+std::string upperTrimmed(const std::string& value)
+{
+    std::string str = String::trim(value);
+    std::transform(str.begin(), str.end(), str.begin(), [] (unsigned char c) { return std::toupper(c); });
+    return str;
+}
+
+/// the typed NULL token, case-insensitive (user manual, custom filters)
+bool isNullToken(const std::string& value)
+{
+    return upperTrimmed(value) == filter_op::null_value;
+}
+
+bool isListOperator(const std::string& op)
+{
+    return op == filter_op::in || op == filter_op::not_in;
+}
+
+bool isNullOperator(const std::string& op)
+{
+    return op == filter_op::is || op == filter_op::is_not;
+}
+
+const std::vector<std::string>& allOperators()
+{
+    static const std::vector<std::string> ops {
+        filter_op::equal, filter_op::not_equal, filter_op::greater, filter_op::greater_equal,
+        filter_op::less, filter_op::less_equal, filter_op::between, filter_op::in, filter_op::not_in,
+        filter_op::like, filter_op::not_like, filter_op::is, filter_op::is_not };
+
+    return ops;
+}
+
+/**
+ * Returns one (already converted) value as SQL literal for the data type. Throws
+ * std::invalid_argument with a message for the user if the value does not fit the type, so
+ * no invalid SQL is generated.
+ */
+std::string sqlLiteral(PropertyDataType data_type, std::string value_str)
+{
+    static const std::regex number_regex(R"([+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?)");
+    static const std::regex integer_regex(R"([+-]?\d+)");
+    static const std::regex time_regex(R"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?)");
+
+    switch (data_type)
+    {
+        case PropertyDataType::STRING:
+        {
+            boost::replace_all(value_str, "'", "''");
+            return "'" + value_str + "'";
+        }
+        case PropertyDataType::JSON:
+            throw std::invalid_argument("a JSON variable can only be checked with IS or IS NOT");
+        case PropertyDataType::TIMESTAMP:
+        {
+            // stored as milliseconds since the epoch, see Utils::Time::toLong()
+            if (std::regex_match(value_str, integer_regex))
+                return value_str;
+
+            if (std::regex_match(value_str, time_regex))
+            {
+                bool ok = false;
+                auto timestamp = Time::fromString(value_str, &ok);
+
+                if (ok && !timestamp.is_not_a_date_time())
+                    return std::to_string(Time::toLong(timestamp));
+            }
+
+            throw std::invalid_argument("'" + value_str + "' is not a time, expected YYYY-MM-DD HH:MM:SS.sss");
+        }
+        case PropertyDataType::BOOL:
+        {
+            std::string upper = upperTrimmed(value_str);
+
+            if (upper == "0" || upper == "1")
+                return upper;
+            if (upper == "TRUE" || upper == "FALSE")
+                return upper == "TRUE" ? "1" : "0";
+
+            throw std::invalid_argument("'" + value_str + "' is not a boolean value, expected 0, 1, true or false");
+        }
+        default: // numeric types
+        {
+            if (!std::regex_match(value_str, number_regex))
+                throw std::invalid_argument("'" + value_str + "' is not a number");
+
+            return value_str;
+        }
+    }
+}
+
+}
 
 DBFilterCondition::DBFilterCondition(nlohmann::json& config, DBFilter* parent)
     : Configurable(config, parent),
@@ -134,54 +238,69 @@ FilterClause DBFilterCondition::sqlFor(
                               + resolver.variableDBColumnName(
                                   dbcontent_name, variable_name, variable_dbcontent_name);
 
-    string val_str;
-    bool null_contained;
-
-    tie(val_str, null_contained) = transformValue(
-        resolver, dbcontent_name, variable_name, variable_dbcontent_name, op, value,
-        value_is_representation);
-
     std::string col_expr = variable_prefix + db_item_str + variable_suffix;
 
-    bool needs_null_or = null_contained || include_null;
-    bool is_between = (op == filter_op::between);
-    bool has_main_condition = false;
-
-    std::stringstream ss;
-
-    if (needs_null_or)
-        ss << "(";
-
-    if (is_between)
+    if (isNullOperator(op))
     {
-        std::string val2_str;
-        bool null2;
-        tie(val2_str, null2) = transformValue(
-            resolver, dbcontent_name, variable_name, variable_dbcontent_name, op, value2,
+        // value NULL or NOT NULL, see the operator table of the user manual
+        std::string null_value = upperTrimmed(value);
+
+        if (null_value != filter_op::null_value && null_value != not_null_value)
+            throw std::invalid_argument("only NULL or NOT NULL is possible with '" + op + "'");
+
+        bool not_null = (null_value == not_null_value) != (op == filter_op::is_not);
+
+        clause.sql = col_expr + " " + (not_null ? "IS NOT NULL" : filter_op::is_null);
+    }
+    else
+    {
+        string val_str;
+        bool null_contained;
+
+        tie(val_str, null_contained) = transformValue(
+            resolver, dbcontent_name, variable_name, variable_dbcontent_name, op, value,
             value_is_representation);
-        ss << col_expr << " " << filter_op::between << " " << val_str
-           << " " << filter_op::logic_and << " " << val2_str;
-        has_main_condition = true;
-    }
-    else if (null_contained && val_str.size())
-    {
-        ss << col_expr << " " << op << val_str;
-        has_main_condition = true;
-    }
-    else if (!null_contained)
-    {
-        ss << col_expr << " " << op << val_str;
-        has_main_condition = true;
-    }
 
-    if (needs_null_or)
-    {
-        if (has_main_condition)
-            ss << " " << filter_op::logic_or << " ";
-        ss << col_expr << " " << filter_op::is_null << ")";
-    }
+        bool needs_null_or = null_contained || include_null;
+        bool is_between = (op == filter_op::between);
+        bool has_main_condition = false;
 
-    clause.sql = ss.str();
+        std::stringstream ss;
+
+        if (needs_null_or)
+            ss << "(";
+
+        if (is_between)
+        {
+            std::string val2_str;
+            bool null2;
+            tie(val2_str, null2) = transformValue(
+                resolver, dbcontent_name, variable_name, variable_dbcontent_name, op, value2,
+                value_is_representation);
+            ss << col_expr << " " << filter_op::between << " " << val_str
+               << " " << filter_op::logic_and << " " << val2_str;
+            has_main_condition = true;
+        }
+        else if (null_contained && val_str.size())
+        {
+            ss << col_expr << " " << op << val_str;
+            has_main_condition = true;
+        }
+        else if (!null_contained)
+        {
+            ss << col_expr << " " << op << val_str;
+            has_main_condition = true;
+        }
+
+        if (needs_null_or)
+        {
+            if (has_main_condition)
+                ss << " " << filter_op::logic_or << " ";
+            ss << col_expr << " " << filter_op::is_null << ")";
+        }
+
+        clause.sql = ss.str();
+    }
 
     // a plain column is read directly. A Report Variable lives in a joined Report Table and the
     // join is generated from the read set (SQLGenerator::getReportTableJoinClause), so it is
@@ -197,79 +316,25 @@ std::string DBFilterCondition::getConditionString(const std::string& dbcontent_n
                                                    const std::string& logic_op)
 {
     logdbg << "dbcont_name " << dbcontent_name << " first " << first;
-    traced_assert(usable_);
 
-    std::stringstream ss;
+    // the same condition as getClause(), joined to the previous conditions
+    FilterClause clause = getClause(dbcontent_name);
 
-    std::string variable_prefix;
-    std::string variable_suffix;
+    if (clause.empty())
+        return "";
 
-    if (absolute_value_)
-    {
-        variable_prefix = "ABS(" + variable_prefix;
-        variable_suffix = variable_suffix + ")";
-    }
-
-    traced_assert(hasVariable(dbcontent_name));
-
-    std::string db_item_str = var_resolver_.variableDBTableName(
-                                  dbcontent_name, variable_name_, variable_dbcontent_name_)
-                              + "."
-                              + var_resolver_.variableDBColumnName(
-                                  dbcontent_name, variable_name_, variable_dbcontent_name_);
+    std::string condition;
 
     if (!first)
-    {
-        ss << " " << logic_op << " ";
-    }
+        condition = " " + logic_op + " ";
+
     first = false;
 
-    string val_str;
-    bool null_contained;
+    condition += clause.sql;
 
-    tie(val_str, null_contained) = getTransformedValue(value_, dbcontent_name);
+    loginf << instanceName() << ": '" << condition << "'";
 
-    std::string col_expr = variable_prefix + db_item_str + variable_suffix;
-
-    bool needs_null_or = null_contained || include_null_;
-    bool is_between = (operator_ == filter_op::between);
-    bool has_main_condition = false;
-
-    if (needs_null_or)
-        ss << "(";
-
-    if (is_between)
-    {
-        std::string val2_str;
-        bool null2;
-        tie(val2_str, null2) = getTransformedValue(value2_, dbcontent_name);
-        ss << col_expr << " " << filter_op::between << " " << val_str
-           << " " << filter_op::logic_and << " " << val2_str;
-        has_main_condition = true;
-    }
-    else if (null_contained && val_str.size())
-    {
-        ss << col_expr << " " << operator_ << val_str;
-        has_main_condition = true;
-    }
-    else if (!null_contained)
-    {
-        ss << col_expr << " " << operator_ << val_str;
-        has_main_condition = true;
-    }
-
-    if (needs_null_or)
-    {
-        if (has_main_condition)
-            ss << " " << filter_op::logic_or << " ";
-        ss << col_expr << " " << filter_op::is_null << ")";
-    }
-
-    if (ss.str().size())
-        loginf << instanceName() << ": '" << ss.str()
-               << "'";
-
-    return ss.str();
+    return condition;
 }
 
 void DBFilterCondition::valueChanged()
@@ -293,10 +358,12 @@ void DBFilterCondition::valueChanged()
     if (value_invalid_)
     {
         edit_->setStyleSheet(LINE_EDIT_INVALID_STYLE);
+        edit_->setToolTip(QString::fromStdString(value_error_));
     }
     else
     {
         edit_->setStyleSheet("");
+        edit_->setToolTip("");
     }
 }
 
@@ -403,63 +470,99 @@ bool DBFilterCondition::checkValueInvalid(const std::string& new_value)
 {
     traced_assert(usable_);
 
-    if (new_value.size() == 0)
-    {
-        loginf << "no value, returning invalid";
-        return true;
-    }
+    value_error_ = valueError(var_resolver_, variable_name_, variable_dbcontent_name_,
+                              operator_, new_value, value2_);
 
-    // collect dbcontent names for all concrete variables
+    if (value_error_.size())
+        loginf << instanceName() << ": value '" << new_value << "' invalid: " << value_error_;
+
+    return value_error_.size();
+}
+
+std::string DBFilterCondition::invalidReason()
+{
+    if (value_invalid_)
+        return "entered value invalid: " + value_error_;
+
+    // the stored value, e.g. from the configuration, is checked on use: the variables of the
+    // database are only known once it is open
+    return valueError(var_resolver_, variable_name_, variable_dbcontent_name_,
+                      operator_, value_, value2_);
+}
+
+std::string DBFilterCondition::valueError(
+    IDBVariableResolver& resolver, const std::string& variable_name,
+    const std::string& variable_dbcontent_name, const std::string& op,
+    const std::string& value, const std::string& value2)
+{
+    const auto& ops = allOperators();
+
+    if (std::find(ops.begin(), ops.end(), op) == ops.end())
+        return "unknown operator '" + op + "'";
+
+    // the data contents the variable restricts, the value is checked for each of them
     std::vector<std::string> dbcontent_names;
 
-    if (variable_dbcontent_name_ == META_OBJECT_NAME)
+    if (variable_dbcontent_name == META_OBJECT_NAME)
     {
-        traced_assert(var_resolver_.existsMetaVariable(variable_name_));
-        dbcontent_names = var_resolver_.metaVariableDBContentNames(variable_name_);
+        if (!resolver.existsMetaVariable(variable_name))
+            return "variable '" + variable_name + "' not available";
+
+        dbcontent_names = resolver.metaVariableDBContentNames(variable_name);
     }
     else
     {
         // a Report Variable is named by its report, its values are checked for its host data contents
-        dbcontent_names = var_resolver_.reportVariableDBContentNames(variable_name_, variable_dbcontent_name_);
+        dbcontent_names = resolver.reportVariableDBContentNames(variable_name, variable_dbcontent_name);
 
         if (dbcontent_names.empty())
         {
-            if (!hasVariable(variable_dbcontent_name_))
-            {
-                // e.g. a Report Variable of a report that is not in the database
-                logwrn << instanceName() << ": variable '" << variable_name_ << "' of '"
-                       << variable_dbcontent_name_ << "' not available, value invalid";
-                return true;
-            }
+            // e.g. a Report Variable of a report that is not in the database
+            if (!variableResolvable(resolver, variable_dbcontent_name, variable_name, variable_dbcontent_name))
+                return "variable '" + variable_name + "' of '" + variable_dbcontent_name + "' not available";
 
-            dbcontent_names.push_back(variable_dbcontent_name_);
+            dbcontent_names.push_back(variable_dbcontent_name);
         }
     }
 
-    bool invalid = true;
-
-    try
+    if (isNullOperator(op))
     {
-        for (const auto& dbc_name : dbcontent_names)
+        std::string null_value = upperTrimmed(value);
+
+        if (null_value != filter_op::null_value && null_value != not_null_value)
+            return "only NULL or NOT NULL is possible with '" + op + "'";
+
+        return "";
+    }
+
+    if (String::trim(value).empty())
+        return "a value is needed";
+
+    if (op == filter_op::between)
+    {
+        if (String::trim(value2).empty())
+            return "a Max value is needed";
+
+        if (isNullToken(value) || isNullToken(value2))
+            return "NULL is not possible with BETWEEN";
+    }
+
+    for (const auto& dbcontent_name : dbcontent_names)
+    {
+        try
         {
-            std::string transformed_value;
-            bool null_contained;
-            tie(transformed_value, null_contained) = getTransformedValue(new_value, dbc_name);
-            logdbg << "transformed value " << transformed_value
-                   << " null " << null_contained;
+            transformValue(resolver, dbcontent_name, variable_name, variable_dbcontent_name, op, value);
+
+            if (op == filter_op::between)
+                transformValue(resolver, dbcontent_name, variable_name, variable_dbcontent_name, op, value2);
         }
-        invalid = false;
-    }
-    catch (std::exception& e)
-    {
-        logdbg << "exception thrown: " << e.what();
-    }
-    catch (...)
-    {
-        logdbg << "exception thrown";
+        catch (const std::exception& e)
+        {
+            return e.what();
+        }
     }
 
-    return invalid;
+    return "";
 }
 
 std::pair<std::string, bool> DBFilterCondition::getTransformedValue(
@@ -475,88 +578,62 @@ std::pair<std::string, bool> DBFilterCondition::transformValue(
     const std::string& op, const std::string& untransformed_value,
     bool value_is_representation)
 {
+    if (isNullOperator(op))
+        throw std::invalid_argument("'" + op + "' takes NULL or NOT NULL, no value");
+
     std::vector<std::string> value_strings;
+
+    if (isListOperator(op))
+        value_strings = String::split(untransformed_value, ',');
+    else
+        value_strings.push_back(untransformed_value);
+
+    auto data_type = resolver.variableDataType(dbcontent_name, variable_name, variable_dbcontent_name);
+
+    bool null_set = false;
     std::vector<std::string> transformed_value_strings;
 
-    if (op == filter_op::in || op == filter_op::not_in)
+    for (const auto& value_it : value_strings)
     {
-        value_strings = String::split(untransformed_value, ',');
-    }
-    else
-    {
-        value_strings.push_back(untransformed_value);
-    }
-
-    bool null_set = find(value_strings.begin(), value_strings.end(),
-                         filter_op::null_value) != value_strings.end();
-
-    if (null_set) // remove null value
-        value_strings.erase(find(value_strings.begin(), value_strings.end(), filter_op::null_value));
-
-    std::string value_str;
-
-    for (auto value_it : value_strings)
-    {
-        value_str = String::trim(value_it);
+        std::string value_str = String::trim(value_it);
 
         if (value_str.empty())
             continue;
+
+        if (isNullToken(value_str)) // NULL token, added as IS NULL
+        {
+            null_set = true;
+            continue;
+        }
+
+        // a list as single value, e.g. '!=' with '20,21': only IN and NOT IN take lists, and
+        // the representation conversions would read only a part of it
+        if (!isListOperator(op) && data_type != PropertyDataType::STRING
+            && value_str.find(',') != std::string::npos)
+        {
+            std::string hint = (op == filter_op::equal || op == filter_op::not_equal)
+                               ? ", use IN or NOT IN for a list of values" : "";
+
+            throw std::invalid_argument("only one value is possible with '" + op + "'" + hint);
+        }
 
         if (value_is_representation && resolver.variableHasNonStandardRepresentation(
                 dbcontent_name, variable_name, variable_dbcontent_name))
             value_str = resolver.variableValueFromRepresentation(
                 dbcontent_name, variable_name, variable_dbcontent_name, value_str);
 
-        auto data_type = resolver.variableDataType(
-                dbcontent_name, variable_name, variable_dbcontent_name);
-
-        if (data_type == PropertyDataType::STRING)
-        {
-            boost::replace_all(value_str, "'", "''");
-            transformed_value_strings.push_back("'" + value_str + "'");
-        }
-        else
-        {
-            // numeric data types: the value must parse completely as a number,
-            // otherwise the generated SQL would be invalid. throwing here makes
-            // checkValueInvalid() reject the value, which keeps it out of the
-            // condition and colors the input field.
-            bool is_numeric_type = data_type == PropertyDataType::BOOL ||
-                                   data_type == PropertyDataType::CHAR ||
-                                   data_type == PropertyDataType::UCHAR ||
-                                   data_type == PropertyDataType::INT ||
-                                   data_type == PropertyDataType::UINT ||
-                                   data_type == PropertyDataType::LONGINT ||
-                                   data_type == PropertyDataType::ULONGINT ||
-                                   data_type == PropertyDataType::FLOAT ||
-                                   data_type == PropertyDataType::DOUBLE;
-
-            if (is_numeric_type)
-            {
-                size_t parsed_chars {0};
-
-                try
-                {
-                    std::stod(value_str, &parsed_chars);
-                }
-                catch (const std::exception&)
-                {
-                    parsed_chars = 0;
-                }
-
-                if (parsed_chars != value_str.size())
-                    throw std::invalid_argument(
-                        "invalid numeric value '" + value_str + "' for variable '" +
-                        variable_name + "'");
-            }
-
-            transformed_value_strings.push_back(value_str);
-        }
+        // throws if the value does not fit the data type, checkValueInvalid() rejects it then
+        transformed_value_strings.push_back(sqlLiteral(data_type, value_str));
     }
+
+    if (transformed_value_strings.empty() && !null_set)
+        throw std::invalid_argument("a value is needed");
+
+    std::string value_str;
 
     if (transformed_value_strings.size()) // can be empty if only NULL
     {
-        if (op != filter_op::in && op != filter_op::not_in)
+        if (!isListOperator(op))
         {
             traced_assert(transformed_value_strings.size() == 1);
             value_str = transformed_value_strings.at(0);

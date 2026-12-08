@@ -13,6 +13,7 @@ target_sources(compass_tests PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/test_excluded_timewindows_filter.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_sectors_filter.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_dbfilter_condition.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/test_filter_condition_values.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_report_variable_condition.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_filter_clause.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_filter_buffer.cpp

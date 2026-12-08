@@ -124,6 +124,8 @@ void FilterGeneratorDialog::createGUIElements()
     condition_variable_widget_->setMinimumWidth(200);
     condition_variable_widget_->showMetaVariables(true);
     condition_variable_widget_->showEmptyVariable(true);
+    // a filter condition on a Report Variable is not offered
+    condition_variable_widget_->showReportVariables(false);
     connect(condition_variable_widget_, &dbContent::VariableSelectionWidget::selectionChanged,
             this, &FilterGeneratorDialog::updateOperatorCombo);
     connect(condition_variable_widget_, &dbContent::VariableSelectionWidget::selectionChanged,
@@ -169,6 +171,7 @@ void FilterGeneratorDialog::createGUIElements()
 
     // BETWEEN min/max (created but hidden initially)
     condition_value_min_ = new QLineEdit();
+    condition_value_min_->setObjectName("condition_value_min");
     condition_value_min_->setPlaceholderText(tr("Min"));
     connect(condition_value_min_, &QLineEdit::textChanged,
             this, &FilterGeneratorDialog::updateAddConditionButton);
@@ -176,6 +179,7 @@ void FilterGeneratorDialog::createGUIElements()
     condition_value_layout_->addWidget(condition_value_min_);
 
     condition_value_max_ = new QLineEdit();
+    condition_value_max_->setObjectName("condition_value_max");
     condition_value_max_->setPlaceholderText(tr("Max"));
     connect(condition_value_max_, &QLineEdit::textChanged,
             this, &FilterGeneratorDialog::updateAddConditionButton);
@@ -184,6 +188,7 @@ void FilterGeneratorDialog::createGUIElements()
 
     // IS / IS NOT dropdown (created but hidden initially)
     condition_value_is_ = new QComboBox();
+    condition_value_is_->setObjectName("condition_value_is");
     condition_value_is_->addItem("NULL");
     condition_value_is_->addItem("NOT NULL");
     condition_value_is_->hide();
@@ -307,6 +312,8 @@ void FilterGeneratorDialog::updateOperatorCombo()
 
     bool numeric_only = false;
     bool string_only = false;
+    bool null_only = false;
+    bool abs_possible = false;
 
     switch (dt)
     {
@@ -319,11 +326,18 @@ void FilterGeneratorDialog::updateOperatorCombo()
         case PropertyDataType::FLOAT:
         case PropertyDataType::DOUBLE:
             numeric_only = true;
+            abs_possible = true;
             break;
         case PropertyDataType::STRING:
             string_only = true;
             break;
-        default: // BOOL, JSON, TIMESTAMP
+        case PropertyDataType::TIMESTAMP: // compared as time, see DBFilterCondition::valueError()
+            numeric_only = true;
+            break;
+        case PropertyDataType::JSON:
+            null_only = true;
+            break;
+        default: // BOOL
             numeric_only = true;
             string_only = true;
             break;
@@ -331,7 +345,7 @@ void FilterGeneratorDialog::updateOperatorCombo()
 
     // replace combo box
     delete condition_combo_;
-    condition_combo_ = new FilterConditionOperatorComboBox(numeric_only, string_only);
+    condition_combo_ = new FilterConditionOperatorComboBox(numeric_only, string_only, null_only);
     condition_combo_->setObjectName("condition_operator");
     connect(condition_combo_, &QComboBox::currentTextChanged,
             this, &FilterGeneratorDialog::updateValueField);
@@ -340,7 +354,7 @@ void FilterGeneratorDialog::updateOperatorCombo()
     condition_combo_layout_->addWidget(condition_combo_);
 
     // ABS only for numeric types
-    condition_absolute_->setEnabled(numeric_only && !string_only);
+    condition_absolute_->setEnabled(abs_possible);
     if (!condition_absolute_->isEnabled())
         condition_absolute_->setChecked(false);
 
@@ -365,70 +379,116 @@ void FilterGeneratorDialog::updateValueField()
     if (is_is_op)
         condition_include_null_->setChecked(false);
 
-    // tooltip for LIKE/NOT LIKE
-    if (op == "LIKE" || op == "NOT LIKE")
-        condition_value_->setToolTip(tr("Use % as wildcard (e.g. %pattern%)"));
-    else
-        condition_value_->setToolTip("");
+    // the tooltips with the value rules are set by validateValue()
 }
 
 void FilterGeneratorDialog::updateAddConditionButton()
 {
     traced_assert(add_condition_button_);
 
-    bool has_variable = condition_variable_widget_ &&
-        (condition_variable_widget_->hasVariable() || condition_variable_widget_->hasMetaVariable() ||
-         condition_variable_widget_->hasReportVariable());
-
     bool has_value = validateValue();
 
-    add_condition_button_->setEnabled(has_variable && has_value);
+    add_condition_button_->setEnabled(hasConditionVariable() && has_value);
 }
 
+bool FilterGeneratorDialog::hasConditionVariable() const
+{
+    return condition_variable_widget_ &&
+        (condition_variable_widget_->hasVariable() || condition_variable_widget_->hasMetaVariable() ||
+         condition_variable_widget_->hasReportVariable());
+}
+
+/**
+ * The value rules of the operator and the variable, shown as tooltip of a valid value.
+ */
+QString FilterGeneratorDialog::valueHint() const
+{
+    std::string op = condition_combo_ ? condition_combo_->currentText().toStdString() : "";
+
+    PropertyDataType dt = PropertyDataType::STRING;
+
+    if (condition_variable_widget_->hasVariable())
+        dt = condition_variable_widget_->selectedVariable().dataType();
+    else if (condition_variable_widget_->hasMetaVariable())
+        dt = condition_variable_widget_->selectedMetaVariable().dataType();
+
+    QString hint;
+
+    if (op == filter_op::in || op == filter_op::not_in)
+        hint = tr("Comma-separated list of values, e.g. 1,2,3");
+    else if (op == filter_op::like || op == filter_op::not_like)
+        hint = tr("Use % as wildcard (e.g. %pattern%)");
+    else
+        hint = tr("One value");
+
+    if (dt == PropertyDataType::TIMESTAMP)
+        hint += tr(", a time as YYYY-MM-DD HH:MM:SS.sss");
+    else if (dt == PropertyDataType::BOOL)
+        hint += tr(", 0, 1, true or false");
+
+    if (op != filter_op::between)
+        hint += tr(", NULL for no value");
+
+    return hint;
+}
+
+/**
+ * Checks the value fields for the operator and the variable with the same check as the
+ * condition, see DBFilterCondition::valueError(). An invalid field is colored, its tooltip
+ * gives the reason.
+ */
 bool FilterGeneratorDialog::validateValue()
 {
     std::string op = condition_combo_ ? condition_combo_->currentText().toStdString() : "";
 
-    // IS / IS NOT always valid (dropdown enforces)
-    if (op == "IS" || op == "IS NOT")
-        return true;
+    bool is_between = (op == filter_op::between);
+    bool is_null_op = (op == filter_op::is || op == filter_op::is_not);
 
-    if (op == "BETWEEN")
+    std::string error;
+
+    if (hasConditionVariable())
     {
-        bool min_ok = condition_value_min_ && !condition_value_min_->text().isEmpty();
-        bool max_ok = condition_value_max_ && !condition_value_max_->text().isEmpty();
+        ConditionTemplate ct = collectConditionFromUI();
 
-        // validate both fields
-        if (min_ok)
-        {
-            condition_value_min_->setStyleSheet("");
-        }
-        else if (condition_value_min_)
-        {
-            condition_value_min_->setStyleSheet(LINE_EDIT_INVALID_STYLE);
-        }
-
-        if (max_ok)
-        {
-            condition_value_max_->setStyleSheet("");
-        }
-        else if (condition_value_max_)
-        {
-            condition_value_max_->setStyleSheet(LINE_EDIT_INVALID_STYLE);
-        }
-
-        return min_ok && max_ok;
+        error = DBFilterCondition::valueError(filter_man_.variableResolver(), ct.variable_name_,
+                                              ct.variable_dbcont_name_, ct.operator_,
+                                              ct.value_, ct.value2_);
+    }
+    else if (is_between)
+    {
+        if (condition_value_min_->text().trimmed().isEmpty() || condition_value_max_->text().trimmed().isEmpty())
+            error = "a value is needed";
+    }
+    else if (!is_null_op && condition_value_->text().trimmed().isEmpty())
+    {
+        error = "a value is needed";
     }
 
-    // default: single value
-    bool has_value = condition_value_ && !condition_value_->text().isEmpty();
+    auto mark = [ & ] (QLineEdit* edit, bool invalid)
+    {
+        edit->setStyleSheet(invalid ? LINE_EDIT_INVALID_STYLE : "");
+        edit->setToolTip(invalid ? QString::fromStdString(error) : valueHint());
+    };
 
-    if (has_value)
-        condition_value_->setStyleSheet("");
-    else if (condition_value_)
-        condition_value_->setStyleSheet(LINE_EDIT_INVALID_STYLE);
+    if (is_between)
+    {
+        // the empty field, else both
+        bool min_empty = condition_value_min_->text().trimmed().isEmpty();
+        bool max_empty = condition_value_max_->text().trimmed().isEmpty();
+        bool any_empty = min_empty || max_empty;
 
-    return has_value;
+        mark(condition_value_min_, error.size() && (min_empty || !any_empty));
+        mark(condition_value_max_, error.size() && (max_empty || !any_empty));
+    }
+    else if (!is_null_op)
+    {
+        mark(condition_value_, error.size());
+    }
+
+    if (error.size())
+        logdbg << "value invalid: " << error;
+
+    return error.empty();
 }
 
 void FilterGeneratorDialog::updateAddButton()

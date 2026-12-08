@@ -118,7 +118,22 @@ public:
 
     void reset();
 
-    bool valueInvalid() const { return value_invalid_; }
+    /// whether the condition is skipped: the entered value was rejected, or the stored value
+    /// (e.g. from the configuration) does not fit the operator and the variable
+    bool valueInvalid() { return !invalidReason().empty(); }
+    /// why the condition is skipped, empty if it is valid
+    std::string invalidReason();
+
+    /// Checks a value (value2 for BETWEEN) for the operator and the variable: a single value or a
+    /// comma-separated list (IN, NOT IN), values that fit the data type of the variable in all its
+    /// data contents, NULL or NOT NULL for IS and IS NOT. Returns the reason for the user if the
+    /// value is invalid, empty otherwise.
+    static std::string valueError(IDBVariableResolver& resolver,
+                                  const std::string& variable_name,
+                                  const std::string& variable_dbcontent_name,
+                                  const std::string& op,
+                                  const std::string& value,
+                                  const std::string& value2 = "");
     bool usable() const { return usable_; }
 
     bool getDisplayInstanceId() const;
@@ -141,7 +156,8 @@ private:
     bool include_null_{false};
 
     bool usable_{true};
-    bool value_invalid_{false};
+    bool value_invalid_{false}; // the entered value was rejected, see checkValueInvalid()
+    std::string value_error_;   // reason of the last rejection
 
     std::string label_prefix_; // "AND " or "OR " - set by widget
     std::string base_label_text_; // e.g. "altitude >"

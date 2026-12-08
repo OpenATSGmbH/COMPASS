@@ -139,10 +139,12 @@ std::string DBFilter::getConditionString(
 
         for (unsigned int cnt = 0; cnt < conditions_.size(); cnt++)
         {
-            if (conditions_.at(cnt)->valueInvalid())
+            std::string invalid_reason = conditions_.at(cnt)->invalidReason();
+
+            if (invalid_reason.size())
             {
-                logwrn << "DBFilter " << instanceName()
-                       << ": getConditionString: invalid condition, will be skipped";
+                logwrn << "DBFilter " << instanceName() << ": condition "
+                       << conditions_.at(cnt)->instanceName() << " skipped, " << invalid_reason;
                 continue;
             }
 
@@ -200,10 +202,12 @@ FilterClause DBFilter::getClause(const std::string& dbcontent_name)
 
     for (const auto& cond : conditions_)
     {
-        if (cond->valueInvalid())
+        std::string invalid_reason = cond->invalidReason();
+
+        if (invalid_reason.size())
         {
-            logwrn << "DBFilter " << instanceName()
-                   << ": getClause: invalid condition, will be skipped";
+            logwrn << "DBFilter " << instanceName() << ": condition "
+                   << cond->instanceName() << " skipped, " << invalid_reason;
             continue;
         }
 
