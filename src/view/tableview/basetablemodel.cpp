@@ -36,6 +36,8 @@
 
 #include <QApplication>
 
+#include <algorithm>
+
 BaseBufferTableModel::BaseBufferTableModel(TableView& view, BaseBufferTableWidget* table_widget,
                                            TableViewDataSource& data_source)
     : QAbstractTableModel(table_widget),
@@ -51,6 +53,10 @@ BaseBufferTableModel::~BaseBufferTableModel() {}
 
 void BaseBufferTableModel::setChangedSlot()
 {
+    // the sort column must follow its variable before the reset, else it points to
+    // another variable or past the end of the set
+    remapSortColumn();
+
     beginCustomResetModel();
     endCustomResetModel();
     traced_assert(table_widget_);
@@ -329,12 +335,14 @@ void BaseBufferTableModel::sort(int column, Qt::SortOrder order)
     {
         sort_column_ = column;
         sort_order_ = order;
+        updateSortVariable();
         sortRowIndexes();
         return;
     }
 
     sort_column_ = column;
     sort_order_ = order;
+    updateSortVariable();
 
     QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
 
@@ -362,5 +370,54 @@ void BaseBufferTableModel::sort(int column, Qt::SortOrder order)
 void BaseBufferTableModel::sortRowIndexes()
 {
     // default no-op; subclasses override with type-specific sorting
+}
+
+void BaseBufferTableModel::updateSortVariable()
+{
+    sort_variable_.reset();
+
+    if (sort_column_ < (int)prefixColumnCount())
+        return;
+
+    unsigned int data_col = (unsigned int)sort_column_ - prefixColumnCount();
+    auto set = data_source_.getSet();
+
+    if (data_col < set->getSize())
+        sort_variable_ = set->variableDefinition(data_col);
+}
+
+void BaseBufferTableModel::remapSortColumn()
+{
+    if (sort_column_ < (int)prefixColumnCount()) // no sort or prefix column, unchanged by the set
+        return;
+
+    int new_sort_column = -1;
+
+    if (sort_variable_)
+    {
+        auto definitions = data_source_.getSet()->definitions();
+        auto it = std::find(definitions.begin(), definitions.end(), *sort_variable_);
+
+        if (it != definitions.end())
+            new_sort_column = (int)prefixColumnCount() + (int)(it - definitions.begin());
+    }
+
+    if (new_sort_column == sort_column_)
+        return;
+
+    if (new_sort_column < 0)
+    {
+        loginf << "sorted variable removed, clearing sort of column " << sort_column_;
+        sort_variable_.reset();
+    }
+    else
+    {
+        loginf << "sorted variable moved from column " << sort_column_ << " to " << new_sort_column;
+    }
+
+    sort_column_ = new_sort_column;
+
+    traced_assert(table_widget_);
+    table_widget_->setSortIndicator(sort_column_, sort_order_);
 }
 

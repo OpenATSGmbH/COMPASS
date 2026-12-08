@@ -437,6 +437,19 @@ void TableViewRenderWidget::viewInfoJSON_impl(nlohmann::json& info) const
 
         table_info[ "properties" ] = properties;
 
+        //shown headers (brief display names), as used by uiinject sortby()
+        std::vector<std::string> headers;
+        for(int i = 0; i < table->model()->columnCount(); i++)
+            headers.push_back(table->model()->headerData(i, Qt::Horizontal, Qt::DisplayRole).toString().toStdString());
+
+        table_info[ "headers" ] = headers;
+
+        //sort state of the model and of the header arrow, -1 if not sorted
+        auto model = all_buffer_table_widget_->allBufferTableModel();
+        table_info[ "sort_column"    ] = model->sortColumn();
+        table_info[ "sort_order"     ] = model->sortOrder() == Qt::AscendingOrder ? "asc" : "desc";
+        table_info[ "sort_indicator" ] = table->horizontalHeader()->sortIndicatorSection();
+
         //get line zero
         std::vector<std::string> line0;
         if (table->model()->rowCount() > 0)
