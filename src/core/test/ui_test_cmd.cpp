@@ -184,6 +184,12 @@ bool RTCommandUIGet::run_impl()
         result_string = receiver.second->styleSheet().toStdString();
         result        = result_string;
     }
+    else if (what == "tooltip")
+    {
+        //retrieve the tooltip, e.g. the reason of an invalid input
+        result_string = receiver.second->toolTip().toStdString();
+        result        = result_string;
+    }
     else if (what == "geometry")
     {
         //position in the parent widget and size, in the pixels of the layout (not of the screen)

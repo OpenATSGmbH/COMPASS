@@ -114,6 +114,8 @@ class FilterGeneratorDialog : public QDialog
     void populateUIFromCondition(const ConditionTemplate& cond);
     bool validateValue();
     bool hasConditionVariable() const;
+    std::string conditionError(const ConditionTemplate& ct) const;
+    static std::string conditionText(const ConditionTemplate& ct);
     QString valueHint() const;
     void createConditionConfigs(nlohmann::json& parent_json, const std::string& filter_name);
 };

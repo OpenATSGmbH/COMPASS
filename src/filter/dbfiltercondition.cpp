@@ -355,16 +355,18 @@ void DBFilterCondition::valueChanged()
     loginf << "value '" << value_ << "' invalid "
            << value_invalid_;
 
-    if (value_invalid_)
-    {
-        edit_->setStyleSheet(LINE_EDIT_INVALID_STYLE);
-        edit_->setToolTip(QString::fromStdString(value_error_));
-    }
-    else
-    {
-        edit_->setStyleSheet("");
-        edit_->setToolTip("");
-    }
+    updateValueStyle();
+}
+
+void DBFilterCondition::updateValueStyle()
+{
+    traced_assert(edit_);
+
+    // the typed value, else the stored one (e.g. from the configuration)
+    std::string reason = value_invalid_ ? value_error_ : invalidReason();
+
+    edit_->setStyleSheet(reason.size() ? LINE_EDIT_INVALID_STYLE : "");
+    edit_->setToolTip(QString::fromStdString(reason));
 }
 
 std::string DBFilterCondition::getVariableName() const

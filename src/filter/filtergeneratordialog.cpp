@@ -510,14 +510,56 @@ void FilterGeneratorDialog::updateAddButton()
 
     bool has_conditions = !data_conditions_.empty();
 
-    add_button_->setEnabled(has_name && has_conditions);
+    // a stored condition of an edited filter may be invalid, e.g. a value set by a view point
+    QString invalid_condition;
+
+    for (unsigned int cnt = 0; cnt < data_conditions_.size(); ++cnt)
+    {
+        std::string error = conditionError(data_conditions_.at(cnt));
+
+        if (error.size())
+        {
+            invalid_condition = tr("Condition %1 '%2' is invalid: %3. Please edit or remove it")
+                                .arg(cnt + 1)
+                                .arg(QString::fromStdString(conditionText(data_conditions_.at(cnt))))
+                                .arg(QString::fromStdString(error));
+            break;
+        }
+    }
+
+    add_button_->setEnabled(has_name && has_conditions && invalid_condition.isEmpty());
 
     if (!has_name)
         add_button_->setToolTip(tr("Please set a unique filter name"));
     else if (!has_conditions)
         add_button_->setToolTip(tr("Please add at least one condition"));
     else
-        add_button_->setToolTip("");
+        add_button_->setToolTip(invalid_condition);
+}
+
+std::string FilterGeneratorDialog::conditionError(const ConditionTemplate& ct) const
+{
+    return DBFilterCondition::valueError(filter_man_.variableResolver(), ct.variable_name_,
+                                         ct.variable_dbcont_name_, ct.operator_, ct.value_, ct.value2_);
+}
+
+std::string FilterGeneratorDialog::conditionText(const ConditionTemplate& ct)
+{
+    std::string variable = ct.variable_name_;
+    if (ct.absolute_value_)
+        variable = "ABS(" + variable + ")";
+
+    std::string text = variable + " " + ct.operator_;
+
+    if (ct.operator_ == "BETWEEN")
+        text += " " + ct.value_ + " AND " + ct.value2_;
+    else
+        text += " " + ct.value_;
+
+    if (ct.include_null_)
+        text += " [+NULL]";
+
+    return text;
 }
 
 ConditionTemplate FilterGeneratorDialog::collectConditionFromUI()
@@ -722,32 +764,30 @@ void FilterGeneratorDialog::updateConditionsList()
 
         QHBoxLayout* row_layout = new QHBoxLayout();
 
-        // build label text
-        std::string variable = ct.variable_name_;
-        if (ct.absolute_value_)
-            variable = "ABS(" + variable + ")";
-
-        std::string text = variable + " " + ct.operator_;
-
-        if (ct.operator_ == "BETWEEN")
-            text += " " + ct.value_ + " AND " + ct.value2_;
-        else
-            text += " " + ct.value_;
-
-        if (ct.include_null_)
-            text += " [+NULL]";
-
-        QLabel* label = new QLabel(QString::fromStdString(text));
+        QLabel* label = new QLabel(QString::fromStdString(conditionText(ct)));
+        label->setObjectName("condition_" + QString::number(i) + "_label");
         label->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+
+        // an invalid stored condition, the filter can not be saved until it is edited or removed
+        std::string error = conditionError(ct);
+
+        if (error.size())
+        {
+            label->setStyleSheet("QLabel { color: red; }");
+            label->setToolTip(tr("Invalid: %1").arg(QString::fromStdString(error)));
+        }
+
         row_layout->addWidget(label);
 
         QPushButton* edit_btn = new QPushButton(tr("Edit"));
+        edit_btn->setObjectName("condition_" + QString::number(i) + "_edit_button");
         edit_btn->setFixedWidth(60);
         int idx = i;
         connect(edit_btn, &QPushButton::clicked, this, [this, idx]() { editCondition(idx); });
         row_layout->addWidget(edit_btn);
 
         QPushButton* remove_btn = new QPushButton(tr("Remove"));
+        remove_btn->setObjectName("condition_" + QString::number(i) + "_remove_button");
         remove_btn->setFixedWidth(70);
         connect(remove_btn, &QPushButton::clicked, this, [this, idx]() { removeCondition(idx); });
         row_layout->addWidget(remove_btn);

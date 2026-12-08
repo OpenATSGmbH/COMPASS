@@ -123,6 +123,8 @@ public:
     bool valueInvalid() { return !invalidReason().empty(); }
     /// why the condition is skipped, empty if it is valid
     std::string invalidReason();
+    /// colors the value field if the value is invalid, the reason is its tooltip
+    void updateValueStyle();
 
     /// Checks a value (value2 for BETWEEN) for the operator and the variable: a single value or a
     /// comma-separated list (IN, NOT IN), values that fit the data type of the variable in all its
