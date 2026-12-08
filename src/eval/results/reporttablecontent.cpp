@@ -210,7 +210,7 @@ bool rowIsOk(const ReportTableDefinition& definition,
              unsigned int row)
 {
     auto check_passed = boolValue(buffer, "check_passed", row);
-    if (check_passed.has_value() && !check_passed.value())
+    if (check_passed.has_value() && !definition.checkPassedIsOk(check_passed.value()))
         return false;
 
     auto ok = boolValue(buffer, "ok", row);
@@ -280,7 +280,7 @@ std::string rowComment(const ReportTableDefinition& definition,
         parts.push_back("Outside sector");
 
     auto check_passed = boolValue(buffer, "check_passed", row);
-    if (check_passed.has_value() && !check_passed.value())
+    if (check_passed.has_value() && !definition.checkPassedIsOk(check_passed.value()))
         parts.push_back("Check failed");
 
     auto ok = boolValue(buffer, "ok", row);

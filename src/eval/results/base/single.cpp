@@ -992,6 +992,9 @@ ReportTableDefinition Single::reportTableDefinition() const
 
     addReportTableColumns(def);
 
+    //the stored rows are judged by the same rule as the details, also in a reopened report
+    def.check_passed_ok = requirement_->checkPassedOk();
+
     return def;
 }
 

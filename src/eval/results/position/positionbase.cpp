@@ -174,21 +174,10 @@ bool SinglePositionBaseCommon::common_detailIsOk(const EvaluationDetail& detail,
     if (!detail.getValue(DetailKey::Value).isValid())
         return true;
 
-    const EvaluationRequirement::PositionDistance* req = dynamic_cast<const EvaluationRequirement::PositionDistance*>(requirement.get());
-
     auto check_passed = detail.getValueAs<bool>(DetailKey::CheckPassed);
     traced_assert(check_passed.has_value());
 
-    if (req)
-    {
-        //distance requirement => check failed values of interest
-        auto failed_values_of_interest = req->failedValuesOfInterest();
-
-        return (( failed_values_of_interest &&  check_passed.value()) ||
-                (!failed_values_of_interest && !check_passed.value()));
-    }
-
-    return check_passed.value();
+    return ReportTableDefinition::checkPassedIsOk(check_passed.value(), requirement->checkPassedOk());
 }
 
 /**

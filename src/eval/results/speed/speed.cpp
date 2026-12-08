@@ -255,18 +255,12 @@ std::vector<Single::TargetInfo> SingleSpeed::targetInfos() const
 */
 bool SingleSpeed::detailIsOk(const EvaluationDetail& detail) const
 {
-    EvaluationRequirement::Speed* req = dynamic_cast<EvaluationRequirement::Speed*>(requirement_.get());
-    traced_assert(req);
-
-    auto failed_values_of_interest = req->failedValuesOfInterest();
-
     // no comparison (no reference, outside, no test value): not an issue
     auto check_passed = detail.getValueAs<bool>(DetailKey::CheckPassed);
     if (!check_passed.has_value())
         return true;
 
-    return (( failed_values_of_interest &&  check_passed.value()) ||
-            (!failed_values_of_interest && !check_passed.value()));
+    return ReportTableDefinition::checkPassedIsOk(check_passed.value(), requirement_->checkPassedOk());
 }
 
 /**

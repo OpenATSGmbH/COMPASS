@@ -48,6 +48,7 @@ namespace
     const std::string FieldColumns        = "columns";
     const std::string FieldNumRows        = "num_rows";
     const std::string FieldCodeTexts      = "detail_code_texts";
+    const std::string FieldCheckPassedOk  = "check_passed_ok";
 
     // words that break an unquoted SQL position, rejected as column names
     const std::set<std::string> SQLKeywords =
@@ -308,6 +309,8 @@ nlohmann::json ReportTableDefinition::toJSON() const
         j[ FieldCodeTexts ] = j_texts;
     }
 
+    j[ FieldCheckPassedOk ] = check_passed_ok;
+
     return j;
 }
 
@@ -348,7 +351,27 @@ bool ReportTableDefinition::fromJSON(const nlohmann::json& j)
             detail_code_texts[ (unsigned int)std::stoul(t.key()) ] = t.value().get<std::string>();
     }
 
+    //absent in reports written before this field: true, the rows of reversed requirements
+    //(e.g. PFTR) of such reports show their outcome reversed until the evaluation is run again
+    check_passed_ok = true;
+    if (j.contains(FieldCheckPassedOk) && j[ FieldCheckPassedOk ].is_boolean())
+        check_passed_ok = j[ FieldCheckPassedOk ].get<bool>();
+
     return true;
+}
+
+/**
+ */
+bool ReportTableDefinition::checkPassedIsOk(bool check_passed, bool check_passed_ok)
+{
+    return check_passed == check_passed_ok;
+}
+
+/**
+ */
+bool ReportTableDefinition::checkPassedIsOk(bool check_passed) const
+{
+    return checkPassedIsOk(check_passed, check_passed_ok);
 }
 
 /**

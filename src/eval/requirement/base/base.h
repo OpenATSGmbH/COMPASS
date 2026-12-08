@@ -86,6 +86,10 @@ public:
     Qt::SortOrder resultSortOrder() const;
 
     bool conditionPassed(double value) const;
+
+    /// check_passed value of a detail that is not an issue, see ReportTableDefinition::checkPassedIsOk().
+    /// false for requirements whose failed comparisons are of interest (e.g. PFTR)
+    virtual bool checkPassedOk() const { return true; }
     std::string getConditionStr() const;
     std::string getConditionResultStr(double value) const;
     std::string getResultValueString(double value, int dec = -1) const;

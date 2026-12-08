@@ -38,6 +38,7 @@ public:
     float thresholdPercent() const;
     COMPARISON_TYPE thresholdValueCheckType() const;
     bool failedValuesOfInterest() const;
+    bool checkPassedOk() const override { return failed_values_of_interest_; }
 
     virtual std::shared_ptr<EvaluationRequirementResult::Single> evaluate (
             const EvaluationTargetData& target_data, std::shared_ptr<Base> instance,
