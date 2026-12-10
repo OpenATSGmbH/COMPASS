@@ -222,12 +222,22 @@ void JoinedIdentificationChangeDelay::accumulateSingleResult(const std::shared_p
 
     assert (single->resultUsable());
 
+    accumulateSingleResultCounts(single_result);
+
+    accumulator_.join(single->accumulator(), last);
+}
+
+/**
+*/
+void JoinedIdentificationChangeDelay::accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result)
+{
+    std::shared_ptr<SingleIdentificationChangeDelay> single =
+            std::static_pointer_cast<SingleIdentificationChangeDelay>(single_result);
+
     num_events_         += single->numEvents();
     num_not_assessable_ += single->numNotAssessable();
     num_passed_         += single->numPassed();
     num_failed_         += single->numFailed();
-
-    accumulator_.join(single->accumulator(), last);
 }
 
 /**

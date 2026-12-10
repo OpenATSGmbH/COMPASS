@@ -227,6 +227,13 @@ void JoinedExtraTrack::clearResults_impl()
 */
 void JoinedExtraTrack::accumulateSingleResult(const std::shared_ptr<Single>& single_result, bool first, bool last)
 {
+    accumulateSingleResultCounts(single_result);
+}
+
+/**
+*/
+void JoinedExtraTrack::accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result)
+{
     std::shared_ptr<SingleExtraTrack> single = std::static_pointer_cast<SingleExtraTrack>(single_result);
 
     num_inside_ += single->numInside();

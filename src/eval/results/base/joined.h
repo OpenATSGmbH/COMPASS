@@ -103,6 +103,9 @@ protected:
     /// if a single result contributes to the sector sum. Overridden where a result
     /// without an own value still carries counts for the sector, see JoinedDetection
     virtual bool resultUsed(const std::shared_ptr<Single>& result) const;
+    /// if a single result without an own value adds only its counts to the sector sum:
+    /// the target is used, but e.g. all its references were inaccurate
+    bool resultCountsOnly(const std::shared_ptr<Single>& result) const;
     void iterateSingleResults(const SingleResultFunc& func,
                               const SingleResultFunc& func_used,
                               const SingleResultFunc& func_unused) const;
@@ -118,6 +121,8 @@ protected:
     virtual void accumulateSingleResult(const std::shared_ptr<Single>& single_result, 
                                         bool first,
                                         bool last) = 0;
+    /// accumulates only the counts of a single result without an own value, see resultCountsOnly()
+    virtual void accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result) {}
     /// total number of updates
     virtual unsigned int numUpdates() const = 0;
 

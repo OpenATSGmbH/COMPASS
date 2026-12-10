@@ -260,6 +260,13 @@ void JoinedPresentBase::clearResults_impl()
 */
 void JoinedPresentBase::accumulateSingleResult(const std::shared_ptr<Single>& single_result, bool first, bool last)
 {
+    accumulateSingleResultCounts(single_result);
+}
+
+/**
+*/
+void JoinedPresentBase::accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result)
+{
     std::shared_ptr<SinglePresentBase> single_present = std::static_pointer_cast<SinglePresentBase>(single_result);
 
     num_updates_     += single_present->numUpdates();

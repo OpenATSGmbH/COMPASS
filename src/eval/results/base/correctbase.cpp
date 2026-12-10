@@ -296,6 +296,13 @@ void JoinedCorrectBase::clearResults_impl()
 */
 void JoinedCorrectBase::accumulateSingleResult(const std::shared_ptr<Single>& single_result, bool first, bool last)
 {
+    accumulateSingleResultCounts(single_result);
+}
+
+/**
+*/
+void JoinedCorrectBase::accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result)
+{
     std::shared_ptr<SingleCorrectBase> single_correct = std::static_pointer_cast<SingleCorrectBase>(single_result);
 
     num_updates_     += single_correct->numUpdates();

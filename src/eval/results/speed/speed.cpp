@@ -343,6 +343,17 @@ void JoinedSpeed::accumulateSingleResult(const std::shared_ptr<Single>& single_r
 {
     std::shared_ptr<SingleSpeed> single = std::static_pointer_cast<SingleSpeed>(single_result);
 
+    accumulateSingleResultCounts(single_result);
+
+    accumulator_.join(single->accumulator(), last);
+}
+
+/**
+*/
+void JoinedSpeed::accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result)
+{
+    std::shared_ptr<SingleSpeed> single = std::static_pointer_cast<SingleSpeed>(single_result);
+
     num_pos_          += single->numPos();
     num_no_ref_       += single->numNoRef();
     num_pos_outside_  += single->numPosOutside();
@@ -350,8 +361,6 @@ void JoinedSpeed::accumulateSingleResult(const std::shared_ptr<Single>& single_r
     num_no_tst_value_ += single->numNoTstValues();
     num_comp_failed_  += single->numCompFailed();
     num_comp_passed_  += single->numCompPassed();
-
-    accumulator_.join(single->accumulator(), last);
 }
 
 /**

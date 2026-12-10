@@ -320,6 +320,13 @@ void JoinedGeneric::clearResults_impl()
 */
 void JoinedGeneric::accumulateSingleResult(const std::shared_ptr<Single>& single_result, bool first, bool last)
 {
+    accumulateSingleResultCounts(single_result);
+}
+
+/**
+*/
+void JoinedGeneric::accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result)
+{
     std::shared_ptr<SingleGeneric> single = std::static_pointer_cast<SingleGeneric>(single_result);
 
     num_updates_     += single->numUpdates();

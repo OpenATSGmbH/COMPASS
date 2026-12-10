@@ -142,6 +142,7 @@ protected:
 
     virtual void clearResults_impl() override;
     virtual void accumulateSingleResult(const std::shared_ptr<Single>& single_result, bool first, bool last) override;
+    virtual void accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result) override;
     virtual boost::optional<double> computeResult_impl() const override;
 
     virtual std::vector<SectorInfo> sectorInfos() const override;

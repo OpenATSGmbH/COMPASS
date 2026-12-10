@@ -355,6 +355,17 @@ void JoinedTrackAngle::accumulateSingleResult(const std::shared_ptr<Single>& sin
 {
     std::shared_ptr<SingleTrackAngle> single_ta = std::static_pointer_cast<SingleTrackAngle>(single_result);
 
+    accumulateSingleResultCounts(single_result);
+
+    accumulator_.join(single_ta->accumulator(), last);
+}
+
+/**
+*/
+void JoinedTrackAngle::accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result)
+{
+    std::shared_ptr<SingleTrackAngle> single_ta = std::static_pointer_cast<SingleTrackAngle>(single_result);
+
     num_pos_          += single_ta->numPos();
     num_no_ref_       += single_ta->numNoRef();
     num_pos_outside_  += single_ta->numPosOutside();
@@ -362,8 +373,6 @@ void JoinedTrackAngle::accumulateSingleResult(const std::shared_ptr<Single>& sin
     num_no_tst_value_ += single_ta->numNoTstValues();
     num_comp_failed_  += single_ta->numCompFailed();
     num_comp_passed_  += single_ta->numCompPassed();
-
-    accumulator_.join(single_ta->accumulator(), last);
 }
 
 /**
