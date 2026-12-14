@@ -55,6 +55,7 @@ class COMPASS_CORE_API VariableOrderedSet : public QObject, public Configurable
     void removeVariableAt(unsigned int index);
     void removeVariable(const Variable& variable);
     void removeMetaVariable(const MetaVariable& variable);
+    void removeUnavailableVariables();
 
     void moveVariableUp(unsigned int index);
     void moveVariableDown(unsigned int index);

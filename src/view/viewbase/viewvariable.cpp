@@ -89,8 +89,9 @@ bool ViewVariable::hasVariable () const
     if (settings_.data_var_dbcont == META_OBJECT_NAME)
         return dbcont_man.existsMetaVariable(settings_.data_var_name);
 
-    //a Report Variable of a report this database does not hold is not available, the name
-    //stays in the configuration, see readme_dynamic_dbcontent.md decision 19
+    //a Report Variable of a report this database does not hold is not available, the view
+    //sets its default variable or empty at the database open (VariableView::adaptConfigToDatabase()),
+    //see readme_dynamic_dbcontent.md decision 19
     if (dbcont_man.existsReportContent(settings_.data_var_dbcont))
         return dbcont_man.existsReportVariable(settings_.data_var_dbcont, settings_.data_var_name);
 

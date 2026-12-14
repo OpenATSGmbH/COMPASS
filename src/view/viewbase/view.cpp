@@ -149,6 +149,11 @@ bool View::init()
 
     init_ = true;
 
+    //a view created with an open database (e.g. by Reset Views from the startup configuration)
+    //adapts its configuration as at the database open
+    if (view_manager_.appState().dbOpened())
+        adaptConfigToDatabase();
+
     //all init => run post init ops on some widget components
     w->runPostInit();
 

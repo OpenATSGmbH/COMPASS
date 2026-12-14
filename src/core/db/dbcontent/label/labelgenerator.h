@@ -178,6 +178,7 @@ public:
     void editLabelContents(const std::string& dbcontent_name);
 
     void checkLabelConfig();
+    void removeUnavailableLabelVariables();
     nlohmann::json labelConfig() const;
 
     void addVariables (const std::string& dbcontent_name, dbContent::VariableSet& read_set);
