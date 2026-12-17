@@ -23,11 +23,7 @@
 //#include "stringconv.h"
 #include "files.h"
 #include "dbinterface.h"
-#include "viewpointswidget.h"
 #include "logger.h"
-
-#include <QApplication>
-#include <QMessageBox>
 
 #include <fstream>
 
@@ -441,7 +437,7 @@ const ViewPoint& ViewPointsTableModel::saveNewViewPoint(unsigned int id, const n
         emit endInsertRows();
 
         if (updateTableColumns()) // true if changed
-            view_manager_.viewPointsWidget()->resizeColumnsToContents();
+            emit tableColumnsChangedSignal();
 
         updateTypes();
         updateStatuses();
@@ -497,7 +493,7 @@ void ViewPointsTableModel::printViewPoints()
         vp_it.print();
 }
 
-void ViewPointsTableModel::exportViewPoints (const std::string& filename)
+ResultT<size_t> ViewPointsTableModel::exportViewPoints (const std::string& filename)
 {
     loginf << "filename '" << filename << "'";
 
@@ -522,11 +518,10 @@ void ViewPointsTableModel::exportViewPoints (const std::string& filename)
     std::ofstream file(filename);
     file << data.dump(4);
 
-    QMessageBox m_info(QMessageBox::Information, "View Points Export File",
-                       "File export: '"+QString(filename.c_str())+"' done.\n"
-                       +QString::number(view_points.size())+" View Points saved.", QMessageBox::Ok,
-                       QApplication::activeWindow());
-    m_info.exec();
+    if (!file)
+        return Result::failed("writing file '" + filename + "' failed");
+
+    return ResultT<size_t>::succeeded(view_points.size());
 }
 
 //void ViewPointsTableModel::update()

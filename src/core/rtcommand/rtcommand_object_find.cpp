@@ -15,15 +15,10 @@
  * along with COMPASS. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "ui_test_find.h"
+#include "rtcommand_object_find.h"
 #include "logger.h"
 
-#include <QWidget>
-#include <QAction>
-
-using namespace rtcommand;
-
-namespace ui_test
+namespace rtcommand
 {
 
 /**
@@ -152,4 +147,4 @@ std::pair<QObject*, int> findSignal(QObject* parent, const QString& signal_name)
     return findSignalRecursive(parent, signal_name);
 }
 
-} // namespace ui_test
+} // namespace rtcommand

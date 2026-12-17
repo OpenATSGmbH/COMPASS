@@ -29,8 +29,6 @@
 #include "sector.h"
 #include "sectorlayer.h"
 #include "airspace.h"
-#include "db_context_conflict_dialog.h"
-#include "db_context_merge_dialog.h"
 #include "files.h"
 #include "logger.h"
 #include "number.h"
@@ -39,10 +37,6 @@
 #include <json.hpp>
 
 #include <boost/filesystem.hpp>
-
-#include <QApplication>
-
-#include <QPushButton>
 
 #include <algorithm>
 #include <cmath>
@@ -1824,8 +1818,6 @@ void DBContextManager::databaseOpenedSlot()
             {
                 logwrn << "context differs from DB:\n" << d.summary();
 
-                QApplication::restoreOverrideCursor();
-
                 // check if any DB-only sensor has data that would be lost
                 bool db_has_sensor_data = false;
                 for (const auto& sd : d.sensor_diffs)
@@ -1846,34 +1838,34 @@ void DBContextManager::databaseOpenedSlot()
                     }
                 }
 
-                DBContextConflictDialog::Resolution resolution;
+                ContextConflictResolution resolution = ContextConflictResolution::UseFile;
 
-                if (!app_state_.allowUserInteractions())
+                if (!conflict_resolver_ || !app_state_.allowUserInteractions())
                 {
-                    // automated processing (CLI / runtime command): do not open a modal dialog,
+                    // automated processing (no UI, CLI / runtime command): no decision by the user,
                     // keep the configuration context and write it to the database
                     logwrn << "context '" << active_context_name_
                            << "' differs from database during automated processing, using configuration";
-                    resolution = DBContextConflictDialog::UseFile;
                 }
                 else
                 {
-                    DBContextConflictDialog dlg(active_context_name_, d,
-                                               activeContext().modified(), db_ctx.modified(),
-                                               db_has_sensor_data,
-                                               QApplication::activeWindow());
-                    dlg.exec();
-                    resolution = dlg.resolution();
+                    ContextConflictInfo info;
+                    info.context_name       = active_context_name_;
+                    info.config_modified    = activeContext().modified();
+                    info.db_modified        = db_ctx.modified();
+                    info.db_has_sensor_data = db_has_sensor_data;
+
+                    resolution = conflict_resolver_(d, info);
                 }
 
                 switch (resolution)
                 {
-                case DBContextConflictDialog::UseFile:
+                case ContextConflictResolution::UseFile:
                     loginf << "conflict resolved: using configuration";
                     writeContextToDB();
                     break;
 
-                case DBContextConflictDialog::UseDatabase:
+                case ContextConflictResolution::UseDatabase:
                     loginf << "conflict resolved: using database definition";
                     contexts_[active_context_name_] = db_ctx;
                     invalidateDataSourceCache();
@@ -1881,27 +1873,25 @@ void DBContextManager::databaseOpenedSlot()
                     rebuildSectorLayers();
                     break;
 
-                case DBContextConflictDialog::Merge:
+                case ContextConflictResolution::Merge:
                 {
                     loginf << "conflict resolved: opening merge dialog";
+
+                    traced_assert(merge_editor_); // installed together with the conflict resolver
 
                     std::set<unsigned int> ds_ids_with_data;
                     for (const auto& ds_entry : inserted_counts_)
                         ds_ids_with_data.insert(ds_entry.first);
 
-                    DBContextMergeDialog merge_dlg(activeContext(), db_ctx, d,
-                                                   ds_ids_with_data,
-                                                   QApplication::activeWindow());
-                    merge_dlg.exec();
+                    auto merged = merge_editor_(activeContext(), db_ctx, d, ds_ids_with_data, ContextMergeSettings());
+                    traced_assert(merged); // not cancellable
 
-                    contexts_[active_context_name_] = merge_dlg.mergedContext();
+                    contexts_[active_context_name_] = *merged;
                     saveContext(active_context_name_); // also writes to the DB when one is open
                     rebuildSectorLayers();
                     break;
                 }
                 }
-
-                QApplication::setOverrideCursor(Qt::WaitCursor);
             }
             else
             {

@@ -22,7 +22,6 @@
 #include <QObject>
 
 class TaskManager;
-class TaskWidget;
 
 class COMPASS_TASK_API Task : public QObject
 {
@@ -51,7 +50,9 @@ class COMPASS_TASK_API Task : public QObject
 
     std::string tooltip() const { return tooltip_; }
 
-    bool allowUserInteractions() const { return allow_user_interactions_; }
+    // false during automated runs (runtime commands, headless): no dialogs or questions,
+    // combines the task's own flag with AppState::allowUserInteractions()
+    bool allowUserInteractions() const;
     void allowUserInteractions(bool value) { allow_user_interactions_ = value; }
 
   protected:

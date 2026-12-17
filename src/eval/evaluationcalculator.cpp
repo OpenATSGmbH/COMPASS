@@ -20,7 +20,6 @@
 #include "evaluationtarget.h"
 
 #include "evaluationstandard.h"
-#include "evaluationdialog.h"
 #include "requirement/group.h"
 #include "requirement/base/base.h"
 #include "requirement/base/baseconfig.h"
@@ -52,12 +51,12 @@
 #include "projection.h"
 //#include "files.h"
 
+#include "appui.h"
+
 #include "json.hpp"
 
-#include <QApplication>
 #include <QCoreApplication>
 #include <QThread>
-#include <QMessageBox>
 
 #include <algorithm>
 #include <cctype>
@@ -494,7 +493,7 @@ Result EvaluationCalculator::evaluateInternal(bool update_constraints,
     Result res = Result::succeeded();
 
     // covers prep, load and evaluation - released on every path below
-    QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
+    BusyScope busy(eval_man_.appState());
 
     try
     {
@@ -527,8 +526,6 @@ Result EvaluationCalculator::evaluateInternal(bool update_constraints,
     {
         res = Result::failed("Evaluation failed due to errors");
     }
-
-    QApplication::restoreOverrideCursor();
 
     return res;
 }

@@ -47,9 +47,6 @@
 #include "requirement/generic/genericconfig.h"
 #include "logger.h"
 
-#include <QInputDialog>
-#include <QMessageBox>
-
 #include <algorithm>
 
 using namespace std;

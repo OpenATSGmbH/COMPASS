@@ -20,6 +20,7 @@
 #include "targetmodel.h"
 
 #include "ievalprovider.h"
+#include "ievaluiprovider.h"
 #include "dbcontentmanager.h"
 #include "dbcontentdataengine.h"
 
@@ -93,8 +94,10 @@ private:
 namespace dbContent
 {
 
-TargetListWidget::TargetListWidget(TargetModel& model, DBContentManager& dbcont_manager)
-    : ToolBoxWidget(), model_(model), dbcont_manager_(dbcont_manager)
+TargetListWidget::TargetListWidget(TargetModel& model,
+                                   DBContentManager& dbcont_manager,
+                                   IEvalUIProvider& eval_ui)
+    : ToolBoxWidget(), model_(model), dbcont_manager_(dbcont_manager), eval_ui_(eval_ui)
 {
     QVBoxLayout* main_layout = new QVBoxLayout();
 
@@ -135,6 +138,15 @@ table_view_->setVerticalScrollMode(QAbstractItemView::ScrollPerItem);
     filter_field_ = new FilterField(table_view_, "targets", this);
 
     connect(filter_field_, &FilterField::filterChangedSignal, this, &TargetListWidget::filterChangedSlot);
+
+    // the table follows the target changes, also those from other UIs (e.g. the evaluation report)
+    connect(&model_, &TargetModel::modelReset, this, &TargetListWidget::resizeColumnsToContents);
+    connect(&model_, &TargetModel::targetInfoChangedSignal, this, &TargetListWidget::resizeColumnsToContents);
+    connect(&model_, &TargetModel::targetEvalUsageChangedSignal, this, &TargetListWidget::resizeColumnsToContents);
+    connect(&model_, &TargetModel::targetEvalFullChangeSignal, this, &TargetListWidget::resizeColumnsToContents);
+
+    // the filter belongs to the closed data
+    connect(&dbcont_manager_, &DBContentManager::databaseClosedSignal, this, &TargetListWidget::clearFilter);
 
     QHBoxLayout* filter_layout = new QHBoxLayout();
     filter_layout->addWidget(filter_field_->edit(), 1);
@@ -348,7 +360,7 @@ void TargetListWidget::evalFilterSlot()
 {
     loginf;
 
-    dbcont_manager_.evalProvider().editTargetFilter(model_, this);
+    eval_ui_.editTargetFilter(model_, this);
 }
 
 void TargetListWidget::clearAllCommentsSlot()
@@ -381,7 +393,7 @@ void TargetListWidget::evalEditGlobalExcludeTimeWindowsSlot()
     loginf;
 
     // saves the conditions if changed
-    if (dbcont_manager_.evalProvider().editTimestampConditions(this))
+    if (eval_ui_.editTimestampConditions(this))
     {
         emit model_.targetEvalFullChangeSignal();
 
@@ -406,7 +418,7 @@ void TargetListWidget::customContextMenuSlot(const QPoint& p)
     QMenu* eval_menu = menu.addMenu("Evaluation");
 
     const auto& selected_utns = selectedUTNs();
-    createTargetEvalMenu(*eval_menu, selected_utns);
+    createTargetEvalMenu(*eval_menu, model_, dbcont_manager_, eval_ui_, this, selected_utns);
 
     menu.exec(table_view_->viewport()->mapToGlobal(p));
 }
@@ -422,7 +434,14 @@ void TargetListWidget::showSurroundingDataSlot ()
     dbcont_man.showSurroundingData(selected_utns);
 }
 
-void TargetListWidget::createTargetEvalMenu(QMenu& menu, 
+/**
+ * Adds the evaluation actions for the given targets. Notice: static, the dialogs open over the given parent.
+ */
+void TargetListWidget::createTargetEvalMenu(QMenu& menu,
+                                            TargetModel& model,
+                                            DBContentManager& dbcont_man,
+                                            IEvalUIProvider& eval_ui,
+                                            QWidget* dialog_parent,
                                             const std::set<unsigned int>& utns,
                                             bool check_utns)
 {
@@ -431,7 +450,7 @@ void TargetListWidget::createTargetEvalMenu(QMenu& menu,
     {
         for (auto utn : utns)
         {
-            if (!model_.existsTarget(utn))
+            if (!model.existsTarget(utn))
             {
                 targets_ok = false;
                 break;
@@ -439,40 +458,61 @@ void TargetListWidget::createTargetEvalMenu(QMenu& menu,
         }
     }
 
+    auto model_ptr = &model;
+    auto man_ptr   = &dbcont_man;
+    auto ui_ptr    = &eval_ui;
+
     QAction* use_action = menu.addAction("Use Target(s)");
     use_action->setEnabled(targets_ok);
-    connect (use_action, &QAction::triggered, [ this, utns ] () { this->evalUseSelectedTargets(utns); });
+    connect (use_action, &QAction::triggered, [ model_ptr, utns ] () { evalUseSelectedTargets(*model_ptr, utns); });
 
     QAction* nouse_action = menu.addAction("Disable Target(s)");
     nouse_action->setEnabled(targets_ok);
-    connect (nouse_action, &QAction::triggered, [ this, utns ] () { this->evalDisableSelectedTargets(utns); });
+    connect (nouse_action, &QAction::triggered, [ model_ptr, utns ] () { evalDisableSelectedTargets(*model_ptr, utns); });
 
     menu.addSeparator();
 
     QAction* tw_action = menu.addAction("Edit Excluded Time Windows");
     tw_action->setEnabled(targets_ok);
-    connect (tw_action, &QAction::triggered, [ this, utns ] () { this->evalExcludeTimeWindowsTarget(utns); });
+    connect (tw_action, &QAction::triggered,
+        [ model_ptr, man_ptr, ui_ptr, dialog_parent, utns ] ()
+        { evalExcludeTimeWindowsTarget(*model_ptr, *man_ptr, *ui_ptr, dialog_parent, utns); });
 
     QAction* tw_clear_action = menu.addAction("Clear Excluded Time Windows");
     tw_clear_action->setEnabled(targets_ok);
-    connect (tw_clear_action, &QAction::triggered, [ this, utns ] () { this->evalClearTargetsExcludeTimeWindows(utns); });
+    connect (tw_clear_action, &QAction::triggered,
+        [ model_ptr, utns ] () { evalClearTargetsExcludeTimeWindows(*model_ptr, utns); });
 
     QAction* req_action = menu.addAction("Edit Excluded Requirements");
     req_action->setEnabled(targets_ok);
-    connect (req_action, &QAction::triggered, [ this, utns ] () { this->evalExcludeRequirementsTarget(utns); });
+    connect (req_action, &QAction::triggered,
+        [ model_ptr, man_ptr, ui_ptr, dialog_parent, utns ] ()
+        { evalExcludeRequirementsTarget(*model_ptr, *man_ptr, *ui_ptr, dialog_parent, utns); });
 
     QAction* req_clear_action = menu.addAction("Clear Excluded Requirements");
     req_clear_action->setEnabled(targets_ok);
-    connect (req_clear_action, &QAction::triggered, [ this, utns ] () { this->evalClearTargetsExcludeRequirements(utns); });
+    connect (req_clear_action, &QAction::triggered,
+        [ model_ptr, utns ] () { evalClearTargetsExcludeRequirements(*model_ptr, utns); });
 }
 
-void TargetListWidget::createTargetEvalMenu(QMenu& menu, 
+/**
+ * Adds the evaluation actions for a target of a requirement result. Notice: static, the dialogs open over the
+ * given parent.
+ */
+void TargetListWidget::createTargetEvalMenu(QMenu& menu,
+                                            TargetModel& model,
+                                            DBContentManager& dbcont_man,
+                                            IEvalUIProvider& eval_ui,
+                                            QWidget* dialog_parent,
                                             const Target& target,
                                             const std::string& req_name)
 {
-    bool  target_ok        = model_.existsTarget(target.utn_);
+    bool  target_ok        = model.existsTarget(target.utn_);
     auto  target_ptr       = &target;
-    auto& eval_man         = dbcont_manager_.evalProvider();
+    auto  model_ptr        = &model;
+    auto  man_ptr          = &dbcont_man;
+    auto  ui_ptr           = &eval_ui;
+    auto& eval_man         = dbcont_man.evalProvider();
     auto  all_requirements = eval_man.hasCurrentStandard() ? eval_man.currentRequirementNames() : std::set<std::string>();
     bool  has_requirement  = all_requirements.count(req_name) > 0;
     bool  has_timewin      = !target.timeBegin().is_not_a_date_time() &&
@@ -480,18 +520,21 @@ void TargetListWidget::createTargetEvalMenu(QMenu& menu,
 
     QAction* tw_action = menu.addAction("Exclude Time Window");
     tw_action->setEnabled(target_ok && has_timewin);
-    connect (tw_action, &QAction::triggered, 
-        [ this, target_ptr ] () { this->evalExcludeTimeWindowTarget(*target_ptr); });
+    connect (tw_action, &QAction::triggered,
+        [ model_ptr, man_ptr, ui_ptr, dialog_parent, target_ptr ] ()
+        { evalExcludeTimeWindowTarget(*model_ptr, *man_ptr, *ui_ptr, dialog_parent, *target_ptr); });
 
     QAction* req_action = menu.addAction("Exclude From Requirement '" + QString::fromStdString(req_name) + "'");
     req_action->setEnabled(target_ok && has_requirement);
-    connect (req_action, &QAction::triggered, 
-        [ this, target_ptr, req_name ] () { this->evalExcludeRequirementTarget(*target_ptr, req_name); });
+    connect (req_action, &QAction::triggered,
+        [ model_ptr, man_ptr, ui_ptr, dialog_parent, target_ptr, req_name ] ()
+        { evalExcludeRequirementTarget(*model_ptr, *man_ptr, *ui_ptr, dialog_parent, *target_ptr, req_name); });
 
     QAction* req_all_action = menu.addAction("Exclude From All Requirements");
     req_all_action->setEnabled(target_ok);
-    connect (req_all_action, &QAction::triggered, 
-        [ this, target_ptr ] () { this->evalExcludeAllRequirementsTarget(*target_ptr); });
+    connect (req_all_action, &QAction::triggered,
+        [ model_ptr, man_ptr, ui_ptr, dialog_parent, target_ptr ] ()
+        { evalExcludeAllRequirementsTarget(*model_ptr, *man_ptr, *ui_ptr, dialog_parent, *target_ptr); });
 }
 
 void TargetListWidget::clearSelectedTargetsComments(const std::set<unsigned int>& utns)
@@ -499,48 +542,48 @@ void TargetListWidget::clearSelectedTargetsComments(const std::set<unsigned int>
     loginf;
 
     model_.setTargetComment(utns, "");
-
-    resizeColumnsToContents();
 }
 
-void TargetListWidget::evalUseSelectedTargets(const std::set<unsigned int>& utns)
+void TargetListWidget::evalUseSelectedTargets(TargetModel& model,
+                                              const std::set<unsigned int>& utns)
 {
     loginf;
 
-    model_.setEvalUseTarget(utns, true);
+    model.setEvalUseTarget(utns, true);
 }
 
-void TargetListWidget::evalDisableSelectedTargets(const std::set<unsigned int>& utns)
+void TargetListWidget::evalDisableSelectedTargets(TargetModel& model,
+                                                  const std::set<unsigned int>& utns)
 {
     loginf;
 
-    model_.setEvalUseTarget(utns, false);
+    model.setEvalUseTarget(utns, false);
 }
 
-void TargetListWidget::evalClearTargetsExcludeTimeWindows(const std::set<unsigned int>& utns)
+void TargetListWidget::evalClearTargetsExcludeTimeWindows(TargetModel& model,
+                                                          const std::set<unsigned int>& utns)
 {
     loginf;
 
-    model_.clearEvalExcludeTimeWindows(utns);
-
-    resizeColumnsToContents();
+    model.clearEvalExcludeTimeWindows(utns);
 }
 
-void TargetListWidget::evalClearTargetsExcludeRequirements(const std::set<unsigned int>& utns)
+void TargetListWidget::evalClearTargetsExcludeRequirements(TargetModel& model,
+                                                           const std::set<unsigned int>& utns)
 {
     loginf;
 
-    model_.clearEvalExcludeRequirements(utns);
-
-    resizeColumnsToContents();
+    model.clearEvalExcludeRequirements(utns);
 }
 
-void TargetListWidget::evalExcludeTimeWindowsTarget(const std::set<unsigned int>& utns,
+void TargetListWidget::evalExcludeTimeWindowsTarget(TargetModel& model,
+                                                    DBContentManager& dbcont_man,
+                                                    IEvalUIProvider& eval_ui,
+                                                    QWidget* dialog_parent,
+                                                    const std::set<unsigned int>& utns,
                                                     const Utils::TimeWindowCollection* exclude_windows)
 {
     loginf;
-
-    auto& dbcont_man = dbcont_manager_;
 
     Utils::TimeWindowCollection filtered_time_windows;
 
@@ -568,29 +611,29 @@ void TargetListWidget::evalExcludeTimeWindowsTarget(const std::set<unsigned int>
         }
     }
 
-    if (!dbcont_manager_.evalProvider().editExcludedTimeWindows(String::compress(utns, ','),
-                                                                          filtered_time_windows, this))
+    if (!eval_ui.editExcludedTimeWindows(String::compress(utns, ','), filtered_time_windows, dialog_parent))
         return;
 
     // set time windows for all targets
-    model_.setEvalExcludeTimeWindows(utns, filtered_time_windows);
-
-    resizeColumnsToContents();
+    model.setEvalExcludeTimeWindows(utns, filtered_time_windows);
 }
 
-void TargetListWidget::evalExcludeRequirementsTarget(const std::set<unsigned int>& utns,
+void TargetListWidget::evalExcludeRequirementsTarget(TargetModel& model,
+                                                     DBContentManager& dbcont_man,
+                                                     IEvalUIProvider& eval_ui,
+                                                     QWidget* dialog_parent,
+                                                     const std::set<unsigned int>& utns,
                                                      const std::set<std::string>* exclude_requirements)
 {
     loginf;
 
-    auto& dbcont_man = dbcont_manager_;
-    auto& eval_man = dbcont_manager_.evalProvider();
+    auto& eval_man = dbcont_man.evalProvider();
 
     if (!eval_man.hasCurrentStandard())
     {
         QMessageBox m_warning(QMessageBox::Information, "Exclude Requirements",
                               "Please select a current evaluation standard to disable requirements.",
-                              QMessageBox::Ok, this);
+                              QMessageBox::Ok, dialog_parent);
         m_warning.exec();
 
         return;
@@ -629,41 +672,51 @@ void TargetListWidget::evalExcludeRequirementsTarget(const std::set<unsigned int
 
     string comment = String::compress(comments, '\n');
 
-    if (!eval_man.editExcludedRequirements(String::compress(utns, ','),
-                                           selected_requirements,
-                                           all_requirements,
-                                           comment, this))
+    if (!eval_ui.editExcludedRequirements(String::compress(utns, ','),
+                                          selected_requirements,
+                                          all_requirements,
+                                          comment, dialog_parent))
         return;
 
     // set reqs for all targets
-    model_.setTargetComment(utns, comment);
-    model_.setEvalExcludeRequirements(utns, selected_requirements);
-
-    resizeColumnsToContents();
+    model.setTargetComment(utns, comment);
+    model.setEvalExcludeRequirements(utns, selected_requirements);
 }
 
-void TargetListWidget::evalExcludeTimeWindowTarget(const Target& target)
+void TargetListWidget::evalExcludeTimeWindowTarget(TargetModel& model,
+                                                   DBContentManager& dbcont_man,
+                                                   IEvalUIProvider& eval_ui,
+                                                   QWidget* dialog_parent,
+                                                   const Target& target)
 {
     Utils::TimeWindowCollection twc;
     twc.add(Utils::TimeWindow(target.timeBegin(), target.timeEnd()));
 
-    evalExcludeTimeWindowsTarget({ target.utn_ }, &twc);
+    evalExcludeTimeWindowsTarget(model, dbcont_man, eval_ui, dialog_parent, { target.utn_ }, &twc);
 }
 
-void TargetListWidget::evalExcludeRequirementTarget(const Target& target,
+void TargetListWidget::evalExcludeRequirementTarget(TargetModel& model,
+                                                    DBContentManager& dbcont_man,
+                                                    IEvalUIProvider& eval_ui,
+                                                    QWidget* dialog_parent,
+                                                    const Target& target,
                                                     const std::string& req_name)
 {
     std::set<std::string> requirements;
     requirements.insert(req_name);
 
-    evalExcludeRequirementsTarget({ target.utn_ }, &requirements);
+    evalExcludeRequirementsTarget(model, dbcont_man, eval_ui, dialog_parent, { target.utn_ }, &requirements);
 }
 
-void TargetListWidget::evalExcludeAllRequirementsTarget(const Target& target)
+void TargetListWidget::evalExcludeAllRequirementsTarget(TargetModel& model,
+                                                        DBContentManager& dbcont_man,
+                                                        IEvalUIProvider& eval_ui,
+                                                        QWidget* dialog_parent,
+                                                        const Target& target)
 {
-    auto all_requirements = dbcont_manager_.evalProvider().currentRequirementNames();
+    auto all_requirements = dbcont_man.evalProvider().currentRequirementNames();
 
-    evalExcludeRequirementsTarget({ target.utn_ }, &all_requirements);
+    evalExcludeRequirementsTarget(model, dbcont_man, eval_ui, dialog_parent, { target.utn_ }, &all_requirements);
 }
 
 void TargetListWidget::clearSelectedTargetsCommentsSlot()
@@ -673,32 +726,32 @@ void TargetListWidget::clearSelectedTargetsCommentsSlot()
 
 void TargetListWidget::evalUseSelectedTargetsSlot()
 {
-    evalUseSelectedTargets(selectedUTNs());
+    evalUseSelectedTargets(model_, selectedUTNs());
 }
 
 void TargetListWidget::evalDisableSelectedTargetsSlot()
 {
-    evalDisableSelectedTargets(selectedUTNs());
+    evalDisableSelectedTargets(model_, selectedUTNs());
 }
 
 void TargetListWidget::evalClearTargetsExcludeTimeWindowsSlot()
 {
-    evalClearTargetsExcludeTimeWindows(selectedUTNs());
+    evalClearTargetsExcludeTimeWindows(model_, selectedUTNs());
 }
 
 void TargetListWidget::evalClearTargetsExcludeRequirementsSlot()
 {
-    evalClearTargetsExcludeRequirements(selectedUTNs());
+    evalClearTargetsExcludeRequirements(model_, selectedUTNs());
 }
 
 void TargetListWidget::evalExcludeTimeWindowsTargetSlot()
 {
-    evalExcludeTimeWindowsTarget(selectedUTNs());
+    evalExcludeTimeWindowsTarget(model_, dbcont_manager_, eval_ui_, this, selectedUTNs());
 }
 
 void TargetListWidget::evalExcludeRequirementsTargetSlot()
 {
-    evalExcludeRequirementsTarget(selectedUTNs());
+    evalExcludeRequirementsTarget(model_, dbcont_manager_, eval_ui_, this, selectedUTNs());
 }
 
 // void TargetListWidget::currentRowChanged(const QModelIndex& current, const QModelIndex& previous)

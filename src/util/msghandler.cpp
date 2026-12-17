@@ -19,19 +19,18 @@
 #include "stacktrace_format.h"
 #include "logmodel.h"
 
-#include <QMessageBox>
-#include <QApplication>
+#include <QCoreApplication>
 #include <QMetaObject>
-#include <QThread>
 #include "json.hpp"
 
 namespace msghandler
 {
 
-boost::mutex MessageHandler::critical_error_mutex_;
-Message      MessageHandler::critical_error_msg_;
-bool         MessageHandler::critical_error_msg_set_{false};
-LogStore*    MessageHandler::log_store_{nullptr};
+boost::mutex                         MessageHandler::critical_error_mutex_;
+Message                              MessageHandler::critical_error_msg_;
+bool                                 MessageHandler::critical_error_msg_set_{false};
+MessageHandler::CriticalErrorHandler MessageHandler::critical_error_handler_;
+LogStore*                            MessageHandler::log_store_{nullptr};
 
 std::string currentStackTrace()
 {
@@ -194,102 +193,6 @@ void MessageHandler::addToTaskLog(const Message& msg)
 
 /**
  */
-bool MessageHandler::showMessage(const Message& msg)
-{
-    try
-    {
-        // no gui application no ui
-        if (!QApplication::instance() || QApplication::closingDown())
-            return false;
-
-        // get some parent (if existing)
-        auto parent = QApplication::activeWindow();
-
-        if (msg.severity == Severity::Info)
-        {
-            QMessageBox::information(parent, "Information", QString::fromStdString(msg.content));
-        }
-        else if (msg.severity == Severity::Warning)
-        {
-            QMessageBox::warning(parent, "Warning", QString::fromStdString(msg.content));
-        }
-        else if (msg.severity == Severity::Error)
-        {
-            QMessageBox::critical(parent, "Error", QString::fromStdString(msg.content));
-        }
-        else if (msg.severity == Severity::Critical ||
-                msg.severity == Severity::Abort)
-        {
-            if (!showAbortMessage(msg))
-                return false;
-        }
-    }
-    catch(...)
-    {
-        return false;
-    }
-
-    return true;
-}
-
-/**
- */
-bool MessageHandler::showAbortMessage(const Message& msg)
-{
-    try
-    {
-        // no gui application no ui
-        if (!QApplication::instance() || QApplication::closingDown())
-            return false;
-
-        bool is_shutdown = msg.severity == Severity::Abort;
-
-        auto parent = QApplication::activeWindow();
-
-        std::string component = (msg.component.empty() ? "Unknown" : msg.component);
-
-        std::stringstream ss;
-        ss << "<html><body><table>";
-        ss << "<tr><td><b>Error:      </b></td><td>" << msg.content  << "</td></tr>";
-        ss << "<tr><td><b>Code:       </b></td><td>" << msg.err_code << "</td></tr>";
-        ss << "<tr><td><b>Component:  </b></td><td>" << component    << "</td></tr>";
-        ss << "<tr><td><b>File:       </b></td><td>" << msg.file     << "</td></tr>";
-        ss << "<tr><td><b>Line:       </b></td><td>" << msg.line     << "</td></tr>";
-        ss << "</table></body></html>";
-
-        QString info = QString::fromStdString(ss.str());
-        QString txt;
-        
-        if (is_shutdown)
-        {
-            txt = "The application has encountered a critical error and will shut down.";
-        }
-        else
-        {
-            txt = "The application has encountered a critical error";
-        }
-
-        QMessageBox msg_box(parent);
-        msg_box.setIcon(QMessageBox::Critical);
-        msg_box.setTextFormat(Qt::TextFormat::RichText);
-        msg_box.setWindowTitle("Critical Error");
-        msg_box.setText(txt);
-        msg_box.setInformativeText(info);
-        msg_box.setStandardButtons(QMessageBox::Button::Ok);
-        msg_box.setDefaultButton(QMessageBox::Button::Ok);
-
-        msg_box.exec();
-    }
-    catch(...)
-    {
-        return false;
-    }
-    
-    return true;
-}
-
-/**
- */
 bool MessageHandler::compileBugReport(const Message& msg)
 {
     loginf << "Compiling bug report";
@@ -328,9 +231,21 @@ void MessageHandler::handleUserLevelMessage(log4cpp::CategoryStream& strm,
 }
 
 /**
+ * Installs the handler showing a critical error to the user (UI host), nullptr uninstalls it.
+ * - thread-safe
+ */
+void MessageHandler::setCriticalErrorHandler(const CriticalErrorHandler& handler)
+{
+    boost::mutex::scoped_lock lock(critical_error_mutex_);
+
+    critical_error_handler_ = handler;
+}
+
+/**
  * Reports a critical error to the message handler.
  * - thread-safe
- * - critical error can only be set once
+ * - critical error can only be set once until it is handled
+ * - with an installed handler the error is handled on the main thread, else it is only logged
  */
 void MessageHandler::reportCriticalError(const Message& msg)
 {
@@ -342,6 +257,12 @@ void MessageHandler::reportCriticalError(const Message& msg)
 
     critical_error_msg_set_ = true;
     critical_error_msg_     = msg;
+
+    //queued => never blocks the reporting thread, the handler runs in the main thread's event loop
+    if (critical_error_handler_ && QCoreApplication::instance())
+        QMetaObject::invokeMethod(QCoreApplication::instance(),
+                                  [] () { MessageHandler::handleCriticalError(); },
+                                  Qt::QueuedConnection);
 }
 
 /**
@@ -359,32 +280,31 @@ Message MessageHandler::criticalError()
 }
 
 /**
- * Handles any set critical error.
- * - thread-safe
+ * Handles any set critical error: passes it to the installed handler (it was logged when reported).
+ * - thread-safe, the handler is called on the calling thread (main thread when queued by reportCriticalError())
+ * Notice: the handler is called without the lock held => other threads may report meanwhile (e.g. while a box is shown).
  */
 bool MessageHandler::handleCriticalError()
 {
-    boost::mutex::scoped_lock lock(critical_error_mutex_);
+    Message              msg;
+    CriticalErrorHandler handler;
 
-    //already fetched?
-    if (!critical_error_msg_set_)
-        return false;
-
-    auto msg = critical_error_msg_;
-
-    //callback to be executed on main thread
-    auto cb = [ msg ] ()
     {
-        //show UI
-        MessageHandler::showAbortMessage(msg);
-    };
+        boost::mutex::scoped_lock lock(critical_error_mutex_);
 
-    //queue exception handling to main thread's event loop
-    //(threads will wait for the main thread to execute it => do not call this if the main thread is blocked!)
-    QMetaObject::invokeMethod(qApp, cb, qApp->thread() == QThread::currentThread() ? Qt::DirectConnection : Qt::QueuedConnection);
+        //already fetched?
+        if (!critical_error_msg_set_)
+            return false;
 
-    //handled => reset flag
-    critical_error_msg_set_ = false;
+        msg     = critical_error_msg_;
+        handler = critical_error_handler_;
+
+        //handled => reset flag
+        critical_error_msg_set_ = false;
+    }
+
+    if (handler)
+        handler(msg);
 
     return true;
 }

@@ -50,7 +50,8 @@ signals:
 
 public:
     CreateARTASAssociationsJob(CreateARTASAssociationsTask& task, DBInterface& db_interface,
-                               std::map<std::string, std::shared_ptr<Buffer>> buffers);
+                               std::map<std::string, std::shared_ptr<Buffer>> buffers,
+                               bool ask_save_question);
 
     virtual ~CreateARTASAssociationsJob();
 
@@ -68,6 +69,7 @@ protected:
     CreateARTASAssociationsTask& task_;
     DBInterface& db_interface_;
     std::map<std::string, std::shared_ptr<Buffer>> buffers_;
+    bool ask_save_question_ {false}; // ask before saving dubious associations (else they are saved)
 
     boost::posix_time::time_duration misses_acceptable_time_;  // time delta at beginning/end of recording where misses are acceptable
 

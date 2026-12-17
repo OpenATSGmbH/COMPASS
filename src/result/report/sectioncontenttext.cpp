@@ -16,18 +16,15 @@
  */
 
 #include "report/sectioncontenttext.h"
+#include "report/fittingtextview.h"
 #include "report/reportexporter.h"
 #include "taskresult.h"
 
 #include "itaskprovider.h"
 #include "logger.h"
 
-#include <QResizeEvent>
 #include <QString>
 #include <QStringList>
-#include <QTextDocument>
-#include <QTextEdit>
-#include <QVBoxLayout>
 
 #include "traced_assert.h"
 
@@ -179,47 +176,6 @@ std::string SectionContentText::resourceExtension() const
 
 namespace
 {
-// Read-only text view that sizes to its document height. Used as the
-// section's prose container so the report flows naturally with no scroll
-// bars and no fixed-height guesswork.
-class FittingTextView : public QTextEdit
-{
-public:
-    explicit FittingTextView(QWidget* parent = nullptr) : QTextEdit(parent)
-    {
-        setReadOnly(true);
-        setFrameShape(QFrame::NoFrame);
-        setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        document()->setDocumentMargin(0);
-        viewport()->setAutoFillBackground(false);
-        setStyleSheet("QTextEdit { background: transparent; }");
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
-    }
-
-    QSize sizeHint() const override
-    {
-        const int w = viewport()->width() > 0
-                          ? viewport()->width()
-                          : QTextEdit::sizeHint().width();
-        document()->setTextWidth(w);
-        return { w, static_cast<int>(document()->size().height()) + 2 };
-    }
-
-    // The minimum width must not track the current viewport width: that would
-    // ratchet the minimum to the widest layout ever shown and keep the report
-    // pane from shrinking again. Height still follows the document height.
-    QSize minimumSizeHint() const override { return { 0, sizeHint().height() }; }
-
-protected:
-    void resizeEvent(QResizeEvent* e) override
-    {
-        QTextEdit::resizeEvent(e);
-        document()->setTextWidth(viewport()->width());
-        updateGeometry();
-    }
-};
-
 // Build an HTML rendering of the structured blocks: paragraphs become <p>,
 // bullet lists <ul>, numbered lists <ol>, notes a tinted box. All content is
 // HTML-escaped.
@@ -276,23 +232,18 @@ QString blocksToHtml(const std::vector<SectionContentText::Block>& blocks)
 
 /**
  */
-void SectionContentText::addContentUI(QVBoxLayout* layout,
-                                      bool force_ui_reset)
+QWidget* SectionContentText::createWidget()
 {
-    traced_assert(layout);
-
     if (isLocked())
-    {
-        layout->addWidget(lockStatePlaceholderWidget());
-        return;
-    }
+        return lockStatePlaceholderWidget();
 
     if (blocks_.empty())
-        return;
+        return nullptr;
 
     auto* view = new FittingTextView;
     view->setHtml(blocksToHtml(blocks_));
-    layout->addWidget(view);
+
+    return view;
 }
 
 /**

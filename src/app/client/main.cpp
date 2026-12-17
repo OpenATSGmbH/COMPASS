@@ -666,9 +666,9 @@ static AppHooks createAppHooks()
 #if USE_EXPERIMENTAL_SOURCE == true
     hooks.register_commands = &extra::init_extra_commands;
 
-    hooks.add_debug_menu_entries = [ ] (QMenu* menu, CompassRoot& root)
+    hooks.debug_menu_entries = [ ] (CompassRoot& root)
     {
-        TestLabCollection().appendTestLabs(menu, root.compass(), root.taskManager(), root.viewManager());
+        return TestLabCollection().testLabEntries(root.compass(), root.taskManager(), root.viewManager());
     };
 #endif
 
@@ -714,6 +714,27 @@ int main(int argc, char** argv)
         signal(SIGPIPE, SIG_IGN);           // prevent crash on broken socket
 #endif
         
+        // --headless needs no display: on Linux the offscreen platform, unless set otherwise. Windows keeps its
+        // default platform, it needs no display either
+        bool headless = false;
+
+        for (int i = 1; i < argc; ++i)
+        {
+            if (std::strcmp(argv[i], "--headless") == 0)
+            {
+                headless = true;
+                break;
+            }
+        }
+
+#ifndef _WIN32
+        if (headless && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+        {
+            std::cout << "COMPASSClient: headless, setting platform to offscreen" << std::endl;
+            qputenv("QT_QPA_PLATFORM", "offscreen");
+        }
+#endif
+
         const bool is_app_image = Utils::System::appDir() != nullptr;
 
         if (!is_app_image)
@@ -767,7 +788,7 @@ int main(int argc, char** argv)
         Client client(argc, argv, createAppHooks());
 
         if (client.quitRequested())
-            return 0;
+            return client.exitCode();
             // Alternative: _exit(0) to skip static destructors entirely
 
         //stall self-reporting (hidden option --stall_watchdog): any main thread
@@ -778,13 +799,8 @@ int main(int argc, char** argv)
         if (client.stallWatchdogRequested())
             main_thread_stall::start(&client);
 
-        if (!client.run())
-        {
-            return -1;
-            // compass_ is destroyed in Client's destructor which calls shutdown()
-        }
-
-        return client.exec();
+        // compass_ is destroyed in Client's destructor which calls shutdown()
+        return client.run();
         // Alternative: _exit(ret) to skip static destructors entirely
     }
     catch (std::exception& ex)

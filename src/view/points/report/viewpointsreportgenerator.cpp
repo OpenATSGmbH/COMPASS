@@ -18,11 +18,10 @@
 #include "viewpointsreportgenerator.h"
 #include "licensemanager.h"
 #include "appstate.h"
-#include "viewpointsreportgeneratordialog.h"
-#include "dialogs.h"
+#include "appui.h"
 #include "viewmanager.h"
+#include "viewdeckmanager.h"
 #include "view.h"
-#include "viewpointswidget.h"
 #include "viewpointstablemodel.h"
 #include "viewpoint.h"
 #include "logger.h"
@@ -39,10 +38,6 @@
 #include "system.h"
 
 #include <QCoreApplication>
-#include <QApplication>
-#include <QMessageBox>
-#include <QUrl>
-#include <QDesktopServices>
 
 #include "boost/date_time/posix_time/posix_time.hpp"
 
@@ -53,8 +48,10 @@ using namespace Utils;
 //                                                      ViewManager& view_manager)
 //     : Configurable(class_name, instance_name, &view_manager), view_manager_(view_manager)
 
-ViewPointsReportGenerator::ViewPointsReportGenerator(nlohmann::json& config, ViewManager* parent)
-    : Configurable(config, parent), view_manager_(*parent)
+ViewPointsReportGenerator::ViewPointsReportGenerator(nlohmann::json& config,
+                                                     ViewManager* parent,
+                                                     ViewDeckManager& deck_manager)
+    : Configurable(config, parent), view_manager_(*parent), deck_manager_(deck_manager)
 {
     registerParameter("author", &author_, std::string());
 
@@ -97,23 +94,16 @@ ViewPointsReportGenerator::ViewPointsReportGenerator(nlohmann::json& config, Vie
 
 
 
-ViewPointsReportGeneratorDialog& ViewPointsReportGenerator::dialog()
-{
-    if (!dialog_)
-    {
-        // parented to the main window so the dialog is centered over it
-        dialog_.reset(new ViewPointsReportGeneratorDialog(*this, Dialogs::statusDialogParent()));
-    }
-
-    return *dialog_;
-}
-
-void ViewPointsReportGenerator::run ()
+/**
+ * Notice: interactive only marks a run started by the UI with its own dialog open, the run itself is the same.
+ */
+ResultT<ViewPointsReportGenerator::RunResult> ViewPointsReportGenerator::run (bool interactive)
 {
     loginf;
 
-    traced_assert(dialog_);
-    dialog_->setRunning(true);
+    RunResult run_result;
+
+    emit runStartedSignal(interactive);
 
     try
     {
@@ -133,7 +123,7 @@ void ViewPointsReportGenerator::run ()
         running_ = true;
         pdf_created_ = false;
 
-        QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
+        BusyScope busy(view_manager_.appState());
 
         boost::posix_time::ptime start_time;
         boost::posix_time::ptime stop_time;
@@ -143,17 +133,14 @@ void ViewPointsReportGenerator::run ()
 
         start_time = boost::posix_time::microsec_clock::local_time();
 
-        ViewPointsWidget* vp_widget = view_manager_.viewPointsWidget();
-        traced_assert(vp_widget);
-        ViewPointsTableModel* table_model = vp_widget->tableModel();
-        traced_assert(table_model);
+        ViewPointsTableModel* table_model = &view_manager_.viewPointsModel();
 
         std::vector<unsigned int> vp_ids;
 
         if (export_all_unsorted_)
-            vp_ids = vp_widget->viewPoints();
+            vp_ids = view_manager_.viewPoints();
         else
-            vp_ids = vp_widget->viewedViewPoints();
+            vp_ids = view_manager_.viewedViewPoints(); // as shown in the view points table
 
         string status_str, elapsed_time_str, remaining_time_str;
         DBContentManager& dbcont_man = view_manager_.dbContentManager();
@@ -188,7 +175,7 @@ void ViewPointsReportGenerator::run ()
             visitor.imagePrefix("vp_"+to_string(vp_id));
 
             // visit se views
-            for (auto& view_it : view_manager_.getViews())
+            for (auto& view_it : deck_manager_.views())
                 view_it.second->accept(visitor);
 
             // update status
@@ -216,27 +203,21 @@ void ViewPointsReportGenerator::run ()
                        << " done after " << elapsed_time_str;
             }
 
-            dialog_->setElapsedTime(elapsed_time_str);
-            dialog_->setProgress(0, vp_size, vp_cnt);
-            dialog_->setStatus(status_str);
-            dialog_->setRemainingTime(remaining_time_str);
+            elapsed_time_ = elapsed_time_str;
+            progressChanged(vp_cnt, vp_size, status_str, remaining_time_str);
 
             ++vp_cnt;
         }
 
         if (cancel_)
         {
-            dialog_->setProgress(0, vp_size, 0);
-            dialog_->setStatus("Writing view points canceled");
-            dialog_->setRemainingTime(String::timeStringFromDouble(0, false));
+            progressChanged(0, vp_size, "Writing view points canceled", String::timeStringFromDouble(0, false));
 
             QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
         }
         else // proceed
         {
-            dialog_->setProgress(0, vp_size, vp_size);
-            dialog_->setStatus("Writing view points done");
-            dialog_->setRemainingTime(String::timeStringFromDouble(0, false));
+            progressChanged(vp_size, vp_size, "Writing view points done", String::timeStringFromDouble(0, false));
 
             QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 
@@ -247,8 +228,7 @@ void ViewPointsReportGenerator::run ()
                 std::string command_out;
 
                 loginf << "running pdflatex";
-                dialog_->setStatus("Running pdflatex");
-                dialog_->setRemainingTime("");
+                progressChanged(progress_value_, progress_max_, "Running pdflatex", "");
 
                 QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 
@@ -264,12 +244,13 @@ void ViewPointsReportGenerator::run ()
                 time_diff = stop_time - start_time;
                 ms = time_diff.total_milliseconds();
                 elapsed_time_str = String::timeStringFromDouble(ms / 1000.0, false);
-                dialog_->setElapsedTime(elapsed_time_str);
+                elapsed_time_ = elapsed_time_str;
+                progressChanged(progress_value_, progress_max_, status_, remaining_time_);
 
                 while (!latex::hasFatalError(command_out) && latex::needsRerun(command_out))
                 {
                     loginf << "re-running pdflatex";
-                    dialog_->setStatus("Re-running pdflatex");
+                    progressChanged(progress_value_, progress_max_, "Re-running pdflatex", remaining_time_);
 
                     QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 
@@ -278,7 +259,8 @@ void ViewPointsReportGenerator::run ()
                     time_diff = stop_time - start_time;
                     ms = time_diff.total_milliseconds();
                     elapsed_time_str = String::timeStringFromDouble(ms / 1000.0, false);
-                    dialog_->setElapsedTime(elapsed_time_str);
+                    elapsed_time_ = elapsed_time_str;
+                    progressChanged(progress_value_, progress_max_, status_, remaining_time_);
 
                     logdbg << "re-run done";
                 }
@@ -293,97 +275,79 @@ void ViewPointsReportGenerator::run ()
                 {
                     pdf_created_ = true;
 
-                    dialog_->setStatus("Running pdflatex done");
+                    progressChanged(progress_value_, progress_max_, "Running pdflatex done", remaining_time_);
 
-                    if (open_created_pdf_)
+                    run_result.pdf_created = true;
+
+                    std::string fullpath = report_path_+report_filename_;
+
+                    if (String::hasEnding(fullpath, ".tex"))
                     {
-                        std::string fullpath = report_path_+report_filename_;
-
-                        if (String::hasEnding(fullpath, ".tex"))
-                        {
-                            String::replace(fullpath, ".tex", ".pdf");
-
-                            loginf << "opening '" << fullpath << "'";
-
-                            QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(fullpath)));
-                        }
-                        else
-                            logerr << "opening not possible since wrong file ending";
+                        String::replace(fullpath, ".tex", ".pdf");
+                        run_result.pdf_path = fullpath;
                     }
                 }
-                if (command_out.size())
+
+                run_result.pdflatex_output = command_out;
+                run_result.pdflatex_failed = fatal_error;
+
+                // shown by the UI if interactions are allowed (see ViewPointsReportGeneratorDialog::runDone)
+                if (command_out.size() && !view_manager_.appState().allowUserInteractions())
                 {
-                    // no modal dialog during automatic runs, it would block the run
-                    // until someone clicks it away
-                    if (view_manager_.appState().allowUserInteractions())
-                    {
-                        QMessageBox msgBox(QApplication::activeWindow());
-                        msgBox.setText(QString(fatal_error ? "PDF Latex failed:\n\n"
-                                                           : "PDF Latex warnings:\n\n")
-                                       + QString(command_out.c_str()));
-                        msgBox.exec();
-                    }
-                    else if (fatal_error)
+                    if (fatal_error)
                         logerr << "pdflatex failed '" << command_out << "'";
                     else
                         logwrn << "pdflatex warnings '" << command_out << "'";
                 }
             }
         }
-        dialog_->setRunning(false);
-        dialog_->close();
-
-        QApplication::restoreOverrideCursor();
 
         View::setInstantDisplay(false);
 
-        if (show_done_)
-        {
-            QMessageBox msgBox(QApplication::activeWindow());
-            if (cancel_)
-                msgBox.setText("Export View Points as PDF Canceled");
-            else
-                msgBox.setText("Export View Points as PDF Done");
-
-            msgBox.exec();
-        }
-
         running_ = false;
 
+        run_result.canceled = cancel_;
     }
     catch (exception& e)
     {
         logwrn << "caught exception '" << e.what() << "'";
 
-        dialog_->setProgress(0, 1, 0);
-        dialog_->setStatus("Writing report failed");
-        dialog_->setRemainingTime(String::timeStringFromDouble(0, false));
-
-        dialog_->setRunning(false);
-        dialog_->close();
-
-        QApplication::restoreOverrideCursor();
+        progressChanged(0, 1, "Writing report failed", String::timeStringFromDouble(0, false));
 
         running_ = false;
 
-        if (view_manager_.appState().allowUserInteractions())
-        {
-            QMessageBox m_warning(QMessageBox::Warning, "Export PDF Failed",
-                                  (string("Error message:\n")+e.what()).c_str(),
-                                  QMessageBox::Ok, QApplication::activeWindow());
-            m_warning.exec();
-        }
+        emit runDoneSignal();
+
+        return Result::failed(e.what());
     }
+
+    emit runDoneSignal();
+
+    return ResultT<RunResult>::succeeded(run_result);
 }
 
+/**
+ */
 void ViewPointsReportGenerator::cancel ()
 {
     loginf;
 
     cancel_ = true;
+}
 
-    if (!running_)
-        dialog_->close();
+/**
+ */
+void ViewPointsReportGenerator::progressChanged(unsigned int value,
+                                                unsigned int max,
+                                                const std::string& status,
+                                                const std::string& remaining_time)
+{
+    progress_value_ = value;
+    progress_max_   = max;
+    status_         = status;
+    remaining_time_ = remaining_time;
+
+    emit runProgressChangedSignal();
 }
 
 std::string ViewPointsReportGenerator::reportPath() const
@@ -395,9 +359,6 @@ void ViewPointsReportGenerator::reportPath(const std::string& path)
 {
     loginf << "'" << path << "'";
     report_path_ = path;
-
-    if (dialog_)
-        dialog_->updateFileInfo();
 }
 
 std::string ViewPointsReportGenerator::reportFilename() const
@@ -409,9 +370,6 @@ void ViewPointsReportGenerator::reportFilename(const std::string& filename)
 {
     loginf << "'" << filename << "'";
     report_filename_ = filename;
-
-    if (dialog_)
-        dialog_->updateFileInfo();
 }
 
 void ViewPointsReportGenerator::reportPathAndFilename(const std::string& str)
@@ -421,19 +379,11 @@ void ViewPointsReportGenerator::reportPathAndFilename(const std::string& str)
 
     loginf << "path '" << report_path_
            << "' filename '" << report_filename_ << "'";
-
-    if (dialog_)
-        dialog_->updateFileInfo();
 }
 
 bool ViewPointsReportGenerator::isRunning() const
 {
     return running_;
-}
-
-void ViewPointsReportGenerator::showDone(bool show_done)
-{
-    show_done_ = show_done;
 }
 
 std::string ViewPointsReportGenerator::author() const

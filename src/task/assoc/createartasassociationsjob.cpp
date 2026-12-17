@@ -45,8 +45,9 @@ using namespace nlohmann;
 
 CreateARTASAssociationsJob::CreateARTASAssociationsJob(
         CreateARTASAssociationsTask& task, DBInterface& db_interface,
-        map<string, shared_ptr<Buffer>> buffers)
-    : Job("CreateARTASAssociationsJob"), task_(task), db_interface_(db_interface), buffers_(buffers)
+        map<string, shared_ptr<Buffer>> buffers, bool ask_save_question)
+    : Job("CreateARTASAssociationsJob"), task_(task), db_interface_(db_interface), buffers_(buffers),
+      ask_save_question_(ask_save_question)
 {
     misses_acceptable_time_ = Time::partialSeconds(task_.missesAcceptableTime());
 
@@ -97,7 +98,7 @@ void CreateARTASAssociationsJob::run_impl()
         << dubious_associations_cnt_ << " dubious associations ("
         << found_hashes_cnt_ << " found total";
 
-    if (task_.allowUserInteractions() && (missing_hashes_cnt_ || dubious_associations_cnt_))
+    if (ask_save_question_ && (missing_hashes_cnt_ || dubious_associations_cnt_))
     {
         stringstream ss;
         ss << "There are " << missing_hashes_cnt_ << " missing hashes and "

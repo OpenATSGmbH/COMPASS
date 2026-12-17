@@ -26,9 +26,6 @@
 
 #include <QObject>
 
-class QMenu;
-class QCheckBox;
-
 class Buffer;
 class EvaluationManager;
 class EvaluationCalculator;
@@ -57,6 +54,18 @@ public:
 
     const InterestSwitches& interestSwitches() const;
 
+    // operations and state for the report menus, the menus are built by the report UI
+    bool hasCalculator() const; // creates the calculator on first use
+    unsigned int utnForRow(const ResultReport::SectionContentTable& table, unsigned int row) const;
+    std::string requirementNameForTable(const ResultReport::SectionContentTable& table) const; // "Sector Targets" tables
+    const EvaluationTarget& target(unsigned int utn) const;
+
+    EvaluationTarget::InterestMap activeInterestFactors(unsigned int utn) const;
+    void jumpToRequirement(const Evaluation::RequirementSumResultID& id, unsigned int utn, bool show_image);
+
+    void setInterestFactorEnabled(const std::string& req_name, bool ok);
+    void setInterestFactorsEnabled(bool ok);
+
     std::string startSection() const override final;
 
     bool loadOnDemandOffMainThread(const ResultReport::SectionContent& content) const override final;
@@ -84,11 +93,6 @@ protected:
     void toJSON_impl(nlohmann::json& root_node) const override final;
     bool fromJSON_impl(const nlohmann::json& j) override final;
 
-    bool customContextMenu_impl(QMenu& menu, 
-                                ResultReport::SectionContentTable* table, 
-                                unsigned int row) override final;
-    bool customMenu_impl(QMenu& menu, 
-                         ResultReport::SectionContent* content) override final;
     void postprocessTable_impl(ResultReport::SectionContentTable* table) override final;
     bool hasCustomTooltip_impl(const ResultReport::SectionContentTable* table, 
                                unsigned int row,
@@ -113,18 +117,9 @@ private:
 
     void updateTargets();
     void updateInterestSwitches();
-    void updateInterestMenu();
 
     void setInterestFactorEnabled(const Evaluation::RequirementSumResultID& id, bool ok);
-    void setInterestFactorEnabled(const std::string& req_name, bool ok);
-    void setInterestFactorsEnabled(bool ok);
     bool interestFactorEnabled(const Evaluation::RequirementSumResultID& id) const;
-    EvaluationTarget::InterestMap activeInterestFactors(unsigned int utn) const;
-
-    void jumpToRequirement(const Evaluation::RequirementSumResultID& id, unsigned int utn, bool show_image);
-
-    void createInterestMenu(QMenu& menu);
-    void createRequirementLinkMenu(unsigned int utn, QMenu& menu);
 
     void informUpdateEvalResult(int update_type);
 
@@ -133,7 +128,4 @@ private:
     mutable bool                                  calculator_failed_ = false; // creation failed, do not retry
     TargetMap                                     targets_;
     mutable InterestSwitches                      interest_factor_enabled_; //req sum result id => enabled
-
-    std::unique_ptr<QMenu>            interest_menu_;
-    std::map<std::string, QCheckBox*> interest_boxes_;
 };

@@ -22,7 +22,7 @@
 
 class CompassRoot;
 
-namespace main_window
+namespace app_commands
 {
 // open_db
 struct RTCommandOpenDB : public rtcommand::RTCommand
@@ -104,8 +104,13 @@ private:
 // quit
 struct RTCommandQuit : public rtcommand::RTCommand
 {
+    explicit RTCommandQuit(CompassRoot& root);
+
 protected:
     virtual bool run_impl() override;
+
+private:
+    CompassRoot& root_;
 
     DECLARE_RTCOMMAND(quit, "quits the application")
     DECLARE_RTCOMMAND_NOOPTIONS

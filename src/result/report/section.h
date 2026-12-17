@@ -21,8 +21,6 @@
 #include "report/sectioncontent.h"
 #include "property.h"
 
-#include <QWidget>
-
 #include "json_fwd.hpp"
 
 #include <memory>
@@ -85,8 +83,7 @@ public:
     std::vector<std::shared_ptr<Section>> subSections(bool recursive) const;
     std::string relativeID(const std::string& id) const;
 
-    QWidget* getContentWidget(bool preload_ondemand_contents);
-    void releaseContentWidget();
+    std::vector<std::shared_ptr<SectionContent>> loadContents(bool preload_ondemand_contents);
     void updateContents(bool recursive);
 
     bool allContentLoaded() const;
@@ -124,7 +121,7 @@ public:
     unsigned int contentID(const std::string& name, SectionContentType type) const;
 
     std::shared_ptr<SectionContent> retrieveContent(unsigned int id,
-                                                    bool show_dialog = false) const;
+                                                    bool show_progress = false) const;
 
     unsigned int totalNumSections() const;
     unsigned int totalNumSections(const std::function<bool(const Section&)>& func) const;
@@ -145,6 +142,10 @@ public:
 
     nlohmann::json jsonConfig() const;
     bool configure(const nlohmann::json& j);
+
+    // state of the section's last content widget (e.g. table scroll positions), kept by the report UI, opaque here
+    const nlohmann::json& widgetViewState() const { return widget_view_state_; }
+    void setWidgetViewState(const nlohmann::json& state) { widget_view_state_ = state; }
 
     static const std::string DBTableName;
     static const Property    DBColumnSectionID;
@@ -187,15 +188,11 @@ protected:
     std::vector<size_t> findContents(SectionContentType type) const;
     size_t numContents(SectionContentType type) const;
 
-    void createContentWidget(bool preload_ondemand_contents);
-    void recreateContentUI(bool force_ui_reset, 
-                           bool preload_ondemand_contents);
-
     unsigned int addHiddenFigure(const SectionContentViewable& viewable);
 
     std::shared_ptr<SectionContent> loadOrGetContent(size_t idx, 
                                                      bool is_hidden_content,
-                                                     bool show_dialog = false) const;
+                                                     bool show_progress = false) const;
     static unsigned int newContentID();
 
     std::string heading_;          // name same as heading
@@ -214,11 +211,7 @@ protected:
     std::vector<unsigned int>                            hidden_content_ids_;
     mutable std::vector<std::shared_ptr<SectionContent>> hidden_content_;
 
-    std::unique_ptr<QWidget> content_widget_container_;
-    QVBoxLayout*             content_widget_container_layout_ = nullptr;
-    QWidget*                 content_widget_                  = nullptr;
-    nlohmann::json           view_config_;                              // view state of the released content widget (jsonConfig()),
-                                                                        // applied to the next one
+    nlohmann::json widget_view_state_; // see widgetViewState()
 
     std::vector<std::shared_ptr<Section>> sub_sections_;
     // heading to index in sub_sections_, keeps findSubSection() constant time.

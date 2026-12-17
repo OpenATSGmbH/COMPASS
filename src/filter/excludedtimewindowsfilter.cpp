@@ -127,7 +127,7 @@ void ExcludedTimeWindowsFilter::reset()
 {
     time_windows_.clear();
 
-    widget_->update();
+    notifyChanged(Change::Values);
 }
 
 void ExcludedTimeWindowsFilter::saveViewPointConditions (nlohmann::json& filters)
@@ -155,8 +155,7 @@ void ExcludedTimeWindowsFilter::loadViewPointConditions (const nlohmann::json& f
 
     time_windows_.setFrom(time_windows_json_);
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 Utils::TimeWindowCollection& ExcludedTimeWindowsFilter::timeWindows()

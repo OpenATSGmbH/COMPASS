@@ -417,6 +417,21 @@ public:
     AppState& appState() { return app_state_; }
     const AppState& appState() const { return app_state_; }
 
+    // ================================================================
+    // Decisions of the UI host (installed by it, not set without a UI)
+    // ================================================================
+    typedef std::function<ContextConflictResolution(const DBContextDiff& diff,
+                                                    const ContextConflictInfo& info)> ConflictResolver;
+    typedef std::function<std::optional<DBContext>(const DBContext& config_context,
+                                                   const DBContext& db_context,
+                                                   const DBContextDiff& diff,
+                                                   const std::set<unsigned int>& ds_ids_with_data,
+                                                   const ContextMergeSettings& settings)> MergeEditor; // nothing = cancelled
+
+    void setConflictResolver(const ConflictResolver& resolver) { conflict_resolver_ = resolver; }
+    void setMergeEditor(const MergeEditor& editor) { merge_editor_ = editor; }
+    const MergeEditor& mergeEditor() const { return merge_editor_; }
+
 public slots:
     void databaseOpenedSlot();
     void databaseClosedSlot();
@@ -459,6 +474,9 @@ private:
     std::map<unsigned int, std::map<unsigned int, boost::posix_time::ptime>> max_timestamps_;
 
     SensorConfig sensor_config_;
+
+    ConflictResolver conflict_resolver_; // decides context conflicts on DB open, not set = keep the configuration
+    MergeEditor      merge_editor_;      // merges two contexts, not set = no interactive merge
 
     // Lazy RU-name cache over active context's data sources. ds_id lookup
     // itself is served directly by activeContext().dataSources() (a std::map),

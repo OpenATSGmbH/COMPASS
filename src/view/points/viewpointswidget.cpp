@@ -18,14 +18,15 @@
 #include "viewpointswidget.h"
 #include "appstate.h"
 #include "viewmanager.h"
+#include "viewdeckmanager.h"
 #include "viewpoint.h"
 #include "logger.h"
 #include "viewpointstablemodel.h"
 #include "viewpointsfilterproxymodel.h"
-#include "imainwindow.h"
 #include "dbcontent/dbcontentmanager.h"
 #include "viewpointsreportgenerator.h"
 #include "viewpointsreportgeneratordialog.h"
+#include "dialogs.h"
 #include "files.h"
 //#include "dbinterface.h"
 
@@ -38,23 +39,24 @@
 #include "questiondialog.h"
 
 #include <QMessageBox>
+#include <QApplication>
 #include <QShortcut>
 #include <QToolBar>
 #include <QMenu>
 
-ViewPointsWidget::ViewPointsWidget(ViewManager& view_manager)
-    : ToolBoxWidget(), view_manager_(view_manager)
+ViewPointsWidget::ViewPointsWidget(ViewManager& view_manager, ViewDeckManager& deck_manager)
+    : ToolBoxWidget(), view_manager_(view_manager), deck_manager_(deck_manager)
 {
     QVBoxLayout* main_layout = new QVBoxLayout();
 
-    table_model_ = new ViewPointsTableModel(view_manager_);
+    // the view points and their sorted / filtered order are owned by the view manager, shown here
+    table_model_ = &view_manager_.viewPointsModel();
     connect (table_model_, &ViewPointsTableModel::typesChangedSignal,
              this, &ViewPointsWidget::typesChangedSlot);
     connect (table_model_, &ViewPointsTableModel::statusesChangedSignal,
              this, &ViewPointsWidget::statusesChangedSlot);
 
-    proxy_model_ = new ViewPointsFilterProxyModel(table_model_->typeColumn(), table_model_->statusColumn());
-    proxy_model_->setSourceModel(table_model_);
+    proxy_model_ = &view_manager_.viewPointsProxyModel();
 
     typesChangedSlot(table_model_->types()); // needs first update
     statusesChangedSlot(table_model_->statuses()); // needs first update
@@ -136,10 +138,16 @@ ViewPointsWidget::ViewPointsWidget(ViewManager& view_manager)
         connect (p_shortcut, &QShortcut::activated, this, &ViewPointsWidget::selectPreviousSlot);
     }
 
-    QObject::connect(&view_manager_, &ViewManager::databaseOpenedSignal,
-                     this, &ViewPointsWidget::databaseOpenedSlot);
-    QObject::connect(&view_manager_, &ViewManager::databaseClosedSignal,
-                     this, &ViewPointsWidget::databaseClosedSlot);
+    // the model is reloaded by the view manager (database open / close, import), the table follows
+    auto resizeTable = [ this ] ()
+    {
+        table_view_->resizeColumnsToContents();
+        table_view_->resizeRowsToContents();
+    };
+
+    connect(table_model_, &ViewPointsTableModel::modelReset, this, resizeTable);
+    connect(table_model_, &ViewPointsTableModel::tableColumnsChangedSignal,
+            this, &ViewPointsWidget::resizeColumnsToContents);
 }
 
 ViewPointsWidget::~ViewPointsWidget() = default;
@@ -318,44 +326,11 @@ void ViewPointsWidget::loadingDone()
     }
 }
 
-void ViewPointsWidget::loadViewPoints()
-{
-    loginf;
-
-    traced_assert(table_model_);
-    table_model_->clearViewPoints();
-    table_model_->loadViewPoints();
-
-    traced_assert(table_view_);
-    table_view_->resizeColumnsToContents();
-    table_view_->resizeRowsToContents();
-}
-
-void ViewPointsWidget::clearViewPoints()
-{
-    traced_assert(table_model_);
-    table_model_->clearViewPoints();
-}
-
-void ViewPointsWidget::addViewPoints(const std::vector <nlohmann::json>& viewpoints)
-{
-    traced_assert(table_model_);
-    table_model_->addViewPoints(viewpoints);
-
-    table_view_->resizeColumnsToContents();
-    table_view_->resizeRowsToContents();
-}
-
 void ViewPointsWidget::resizeColumnsToContents()
 {
     loginf;
     //table_model_->update();
     table_view_->resizeColumnsToContents();
-}
-
-ViewPointsTableModel* ViewPointsWidget::tableModel() const
-{
-    return table_model_;
 }
 
 QStringList ViewPointsWidget::types() const
@@ -578,20 +553,6 @@ void ViewPointsWidget::editCommentSlot()
 //    loginf;
 //}
 
-void ViewPointsWidget::databaseOpenedSlot()
-{
-    loginf;
-
-    loadViewPoints();
-}
-
-void ViewPointsWidget::databaseClosedSlot()
-{
-    loginf;
-
-    traced_assert(table_model_);
-    table_model_->clearViewPoints();
-}
 
 
 void ViewPointsWidget::exportSlot()
@@ -616,7 +577,20 @@ void ViewPointsWidget::exportSlot()
 
         loginf << "filename '" << filename << "'";
         traced_assert(table_model_);
-        table_model_->exportViewPoints(filename);
+        auto result = table_model_->exportViewPoints(filename);
+
+        if (!result.ok())
+        {
+            QMessageBox::critical(this, "View Points Export File", QString::fromStdString(result.error()));
+        }
+        else
+        {
+            QMessageBox m_info(QMessageBox::Information, "View Points Export File",
+                               "File export: '"+QString(filename.c_str())+"' done.\n"
+                               +QString::number(result.result())+" View Points saved.", QMessageBox::Ok,
+                               QApplication::activeWindow());
+            m_info.exec();
+        }
     }
 }
 
@@ -624,10 +598,20 @@ void ViewPointsWidget::exportPDFSlot()
 {
     loginf;
 
-    ViewPointsReportGeneratorDialog& dialog = view_manager_.viewPointsGenerator().dialog();
-    // interactive use needs focus for its inputs: clear a possibly set batch-export
-    // attribute (the dialog instance is shared with the export_view_points_report command)
-    dialog.setAttribute(Qt::WA_ShowWithoutActivating, false);
+    auto& generator = deck_manager_.viewPointsGenerator();
+
+    // parented to the main window so the dialog is centered over it
+    ViewPointsReportGeneratorDialog dialog(generator, Dialogs::statusDialogParent());
+
+    // first the dialog, then the run: the dialog stays open as the progress display
+    auto runReport = [ & ] ()
+    {
+        auto result = generator.run(true);
+        dialog.runDone(result);
+    };
+
+    connect(&dialog, &ViewPointsReportGeneratorDialog::runRequestedSignal, &dialog, runReport);
+
     dialog.exec();
 }
 
@@ -647,7 +631,7 @@ void ViewPointsWidget::importSlot()
 {
     loginf;
 
-    view_manager_.mainWindow().importViewPointsSlot();
+    emit importRequestedSignal();
 
     resizeColumnsToContents();
 }
@@ -796,41 +780,6 @@ void ViewPointsWidget::showNoStatuses ()
     filtered_statuses_ = statuses_;
 
     updateFilteredStatuses();
-}
-
-std::vector<unsigned int> ViewPointsWidget::viewPoints()
-{
-    std::vector<unsigned int> data;
-
-    for (auto& vp_it : table_model_->viewPoints())
-        data.push_back(vp_it.id());
-
-    return data;
-}
-
-std::vector<unsigned int> ViewPointsWidget::viewedViewPoints()
-{
-    std::vector<unsigned int> data;
-
-    QModelIndex index = table_view_->model()->index(0, 0);
-
-    while (index.isValid())
-    {
-        loginf << "row " << index.row();
-
-        auto const source_index = proxy_model_->mapToSource(index);
-        traced_assert(source_index.isValid());
-
-        unsigned int id = table_model_->getIdOf(source_index);
-
-        loginf << "id " << id;
-
-        data.push_back(id);
-
-        index = table_view_->model()->index(index.row()+1, 0);
-    }
-
-    return data;
 }
 
 

@@ -15,10 +15,9 @@
  * along with COMPASS. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "mainwindow_commands.h"
+#include "app_commands.h"
 #include "dbcontent/dbcontentmanager.h"
 #include "dbcontent/variable/reportvariable.h"
-#include "mainwindow.h"
 #include "compassroot.h"
 #include "compass.h"
 #include "db_context_manager.h"
@@ -34,8 +33,8 @@
 #include "reconstructortask.h"
 #include "analyzedatasourcetask.h"
 #include "viewmanager.h"
+#include "viewdeckmanager.h"
 #include "viewpointsreportgenerator.h"
-#include "viewpointsreportgeneratordialog.h"
 #include "evaluationmanager.h"
 #include "sectorlayer.h"
 #include "logger.h"
@@ -43,8 +42,8 @@
 #include "rtcommand_registry.h"
 #include "config.h"
 
-#include "mainwindow_commands_file.h"
-#include "mainwindow_commands_import.h"
+#include "app_commands_file.h"
+#include "app_commands_import.h"
 #include "context_commands.h"
 #include "datasource_commands.h"
 
@@ -64,50 +63,51 @@ using namespace Utils;
 
 //import
 
-namespace main_window
+namespace app_commands
 {
 
 /**
+ * Registers the commands of the app level. Notice: export_view_points_report needs the views and is registered
+ * by the main window.
  */
 void init_commands(rtcommand::RTCommandRegistry& registry,
                    CompassRoot& root)
 {
     // file
-    registry.registerCommand<main_window::RTCommandOpenDB>(root);
-    registry.registerCommand<main_window::RTCommandOpenRecentDB>(root);
-    registry.registerCommand<main_window::RTCommandCreateDB>(root);
-    registry.registerCommand<main_window::RTCommandImportDataSourcesFile>(root);
-    registry.registerCommand<main_window::RTCommandDeleteAllDataSources>(root);
-    registry.registerCommand<main_window::RTCommandCloseDB>(root);
-    registry.registerCommand<main_window::RTCommandQuit>();
+    registry.registerCommand<app_commands::RTCommandOpenDB>(root);
+    registry.registerCommand<app_commands::RTCommandOpenRecentDB>(root);
+    registry.registerCommand<app_commands::RTCommandCreateDB>(root);
+    registry.registerCommand<app_commands::RTCommandImportDataSourcesFile>(root);
+    registry.registerCommand<app_commands::RTCommandDeleteAllDataSources>(root);
+    registry.registerCommand<app_commands::RTCommandCloseDB>(root);
+    registry.registerCommand<app_commands::RTCommandQuit>(root);
 
     // import
-    registry.registerCommand<main_window::RTCommandImportViewPointsFile>(root);
-    registry.registerCommand<main_window::RTCommandImportASTERIXFile>(root);
-    registry.registerCommand<main_window::RTCommandImportASTERIXFiles>(root);
-    registry.registerCommand<main_window::RTCommandImportASTERIXPCAPFile>(root);
-    registry.registerCommand<main_window::RTCommandImportASTERIXPCAPFiles>(root);
-    registry.registerCommand<main_window::RTCommandImportASTERIXNetworkStart>(root);
-    registry.registerCommand<main_window::RTCommandImportASTERIXNetworkStop>(root);
-    registry.registerCommand<main_window::RTCommandImportASTERIXNetworkPause>(root);
-    registry.registerCommand<main_window::RTCommandImportASTERIXNetworkResume>(root);
+    registry.registerCommand<app_commands::RTCommandImportViewPointsFile>(root);
+    registry.registerCommand<app_commands::RTCommandImportASTERIXFile>(root);
+    registry.registerCommand<app_commands::RTCommandImportASTERIXFiles>(root);
+    registry.registerCommand<app_commands::RTCommandImportASTERIXPCAPFile>(root);
+    registry.registerCommand<app_commands::RTCommandImportASTERIXPCAPFiles>(root);
+    registry.registerCommand<app_commands::RTCommandImportASTERIXNetworkStart>(root);
+    registry.registerCommand<app_commands::RTCommandImportASTERIXNetworkStop>(root);
+    registry.registerCommand<app_commands::RTCommandImportASTERIXNetworkPause>(root);
+    registry.registerCommand<app_commands::RTCommandImportASTERIXNetworkResume>(root);
 
-    registry.registerCommand<main_window::RTCommandImportGPSTrail>(root);
-    registry.registerCommand<main_window::RTCommandImportSectorsJSON>(root);
-    registry.registerCommand<main_window::RTCommandCalculateRadarPlotPositions>(root);
-    registry.registerCommand<main_window::RTCommandCalculateARTASAssociations>(root);
-    registry.registerCommand<main_window::RTCommandReconstructReferences>(root);
-    registry.registerCommand<main_window::RTCommandAnalyzeDataSource>(root);
-    registry.registerCommand<main_window::RTCommandLoadData>(root);
-    registry.registerCommand<main_window::RTCommandExportViewPointsReport>(root);
-    registry.registerCommand<main_window::RTCommandExportReport>(root);
-    registry.registerCommand<main_window::RTCommandGetExistingReports>(root);
-    registry.registerCommand<main_window::RTCommandGetReport>(root);
-    registry.registerCommand<main_window::RTCommandGetReportFigure>(root);
+    registry.registerCommand<app_commands::RTCommandImportGPSTrail>(root);
+    registry.registerCommand<app_commands::RTCommandImportSectorsJSON>(root);
+    registry.registerCommand<app_commands::RTCommandCalculateRadarPlotPositions>(root);
+    registry.registerCommand<app_commands::RTCommandCalculateARTASAssociations>(root);
+    registry.registerCommand<app_commands::RTCommandReconstructReferences>(root);
+    registry.registerCommand<app_commands::RTCommandAnalyzeDataSource>(root);
+    registry.registerCommand<app_commands::RTCommandLoadData>(root);
+    registry.registerCommand<app_commands::RTCommandExportReport>(root);
+    registry.registerCommand<app_commands::RTCommandGetExistingReports>(root);
+    registry.registerCommand<app_commands::RTCommandGetReport>(root);
+    registry.registerCommand<app_commands::RTCommandGetReportFigure>(root);
 
-    registry.registerCommand<main_window::RTCommandGetEvents>();
-    registry.registerCommand<main_window::RTCommandReconfigure>(root);
-    registry.registerCommand<main_window::RTCommandClientInfo>(root);
+    registry.registerCommand<app_commands::RTCommandGetEvents>();
+    registry.registerCommand<app_commands::RTCommandReconfigure>(root);
+    registry.registerCommand<app_commands::RTCommandClientInfo>(root);
 
     context_cmd::init_context_commands(registry, root.compass().dbContextManager());
     dbContent::init_data_source_commands(registry,
@@ -579,7 +579,7 @@ RTCommandLoadData::RTCommandLoadData(CompassRoot& root)
     : rtcommand::RTCommand()
     , root_(root)
 {
-    condition.setSignal("mainwindow.dataLoaded", -1); // think about max duration
+    condition.setSignal("compass.viewmanager.loadingDoneSignal()", -1); // think about max duration
 }
 
 bool RTCommandLoadData::run_impl()
@@ -596,10 +596,8 @@ bool RTCommandLoadData::run_impl()
         return false;
     }
 
-    MainWindow* main_window = dynamic_cast<MainWindow*> (rtcommand::mainWindow());
-    traced_assert(main_window);
-
-    main_window->loadButtonSlot();
+    // the main window's load button follows the load (loading started / done)
+    root_.viewManager().reload(/*blocking=*/false, /*measure_performance=*/true);
 
     // if ok
     return true;
@@ -641,24 +639,38 @@ bool RTCommandExportViewPointsReport::run_impl()
         return false;
     }
 
-    MainWindow* main_window = dynamic_cast<MainWindow*> (rtcommand::mainWindow());
-    traced_assert(main_window);
+    // registered by the main window, so the views exist
+    ViewDeckManager* deck_manager = root_.viewDeckManager();
+    if (!deck_manager)
+    {
+        setResultMessage("No views");
+        return false;
+    }
 
-    //main_window->showViewPointsTab();
-
-    ViewPointsReportGenerator& gen = root_.viewManager().viewPointsGenerator();
-
-    ViewPointsReportGeneratorDialog& dialog = gen.dialog();
-    // batch export: pure progress display, do not steal os focus from other applications
-    dialog.setAttribute(Qt::WA_ShowWithoutActivating, true);
-    dialog.show();
-
-    QCoreApplication::processEvents();
+    // the progress is shown by the main window (display-only dialog, see MainWindow::createUI)
+    ViewPointsReportGenerator& gen = deck_manager->viewPointsGenerator();
 
     gen.reportPathAndFilename(filename_);
-    gen.showDone(false);
 
-    gen.run();
+    auto result = gen.run(false);
+
+    if (!result.ok())
+    {
+        setResultMessage("Export failed: " + result.error());
+        return false;
+    }
+
+    if (result.result().canceled)
+    {
+        setResultMessage("Export canceled");
+        return false;
+    }
+
+    if (result.result().pdflatex_failed)
+    {
+        setResultMessage("pdflatex failed: " + result.result().pdflatex_output);
+        return false;
+    }
 
     return true;
 }
@@ -722,11 +734,8 @@ bool RTCommandExportReport::run_impl()
         return false;
     }
 
-    boost::optional<std::string> export_dir;
-    if (!export_dir_.empty())
-        export_dir = export_dir_;
-
-    auto res = task_manager.exportResult(result_name_, mode_, true, export_dir);
+    // the progress is shown by the main window (display-only dialog, see MainWindow::reportExportStartedSlot)
+    auto res = task_manager.exportResult(result_name_, mode_, export_dir_, std::string(), std::string(), false);
 
     if (!res.ok())
     {
@@ -885,7 +894,8 @@ bool RTCommandGetReport::run_impl()
     if (!section.empty())
     {
         //export specified section
-        auto res = task_manager.exportResult(result_name, ResultReport::ReportExportMode::JSONBlob, true, {}, section);
+        auto res = task_manager.exportResult(result_name, ResultReport::ReportExportMode::JSONBlob,
+                                             std::string(), std::string(), section, false);
 
         if (!res.ok())
         {

@@ -1576,3 +1576,13 @@ reconstruction), kept as permanent integration tests.
   measurements, annotations and the map (U4); FFTs identified by a session-only boost uuid, not
   stored in the context JSON.
 - U5: incomplete removals forget their states too (no small memory for now, noted as F7).
+- View models decoupled from the layer tree model (2026-12-17, `readme_headless.md` U6 step 0): the
+  model calls the data-side interface `IViewLayerPanel` (`viewbase/iviewlayerpanel.h`) where it called
+  `ViewLayerTreeModel` before (clear, reload start / end, data complete, layer update, session close,
+  hidden ids). `ViewLayerPanelAdapter` (this directory, child of the layer tree model) implements it:
+  mode `Panel` for the panels attached through `ViewWidget::attachLayerPanel()`, mode
+  `DataLifecycle` for the geographic view's own layer model (its data rows stay filled by the view).
+  `attachLayerPanel(ViewLayerTreeModel*)` / `layerTreeModel()` / `layerPanelModel()` of the model are
+  gone; the widget keeps the panel's model (`ViewWidget::layerPanelModel()`) for the annotation and
+  grid menu extensions. `DBContentLeafPayload` has its own header (`dbcontentleafpayload.h`), so the
+  snapshots need no layer tree items.

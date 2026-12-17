@@ -28,6 +28,8 @@
 #include <map>
 #include <string>
 
+class IAppUI;
+
 /**
  * State and global settings of the application.
  * - runtime state: phase, app mode, database opened, expert mode, user interactions, live overload
@@ -119,6 +121,11 @@ public:
     bool allowUserInteractions() const { return allow_user_interactions_; }
     void allowUserInteractions(bool value) { allow_user_interactions_ = value; }
 
+    // user interface of the UI host (dialogs, progress, cursor), nullptr without one (headless);
+    // data code uses it via the helpers in job/appui.h
+    IAppUI* appUI() const { return app_ui_; }
+    void setAppUI(IAppUI* app_ui) { app_ui_ = app_ui; }
+
     // live overload: while set, live ticks are held (the views keep the last distributed data)
     bool liveOverloaded() const { return live_overloaded_; }
     void liveOverloaded(bool overloaded);
@@ -173,4 +180,6 @@ private:
     bool pdflatex_found_          = false;
 
     std::string app_version_; // set by COMPASS from config.json
+
+    IAppUI* app_ui_ = nullptr; // not owned, installed by the UI host
 };

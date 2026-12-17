@@ -49,6 +49,8 @@ cp -r presets appimage/appdir/compass/
 mkdir -p appimage/appdir/lib
 
 export EXTRA_QT_PLUGINS="iconengines"
+# offscreen platform for --headless (no display), next to the default libqxcb.so
+export EXTRA_PLATFORM_PLUGINS="libqoffscreen.so"
 export APPIMAGE_EXTRACT_AND_RUN=1
 export DEPLOY_GTK_VERSION=3
 

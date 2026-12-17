@@ -22,14 +22,9 @@
 #include "result.h"
 
 #include <QObject>
-#include <QDialog>
 
 #include "traced_assert.h"
 #include <functional>
-
-class QProgressBar;
-class QLabel;
-class QPushButton;
 
 /**
  * Progress struct holding various types of progress and a status message.
@@ -265,9 +260,7 @@ public:
     const AsyncTaskState& taskState() const { return task_state_; }
     const AsyncTaskProgress& taskProgress() const { return task_progress_; }
 
-    bool runAsyncDialog(bool auto_close = true,
-                        QWidget* parent = nullptr);
-    bool runAsync();
+    bool runAsync(); // with a progress dialog: app_ui::runTask() or AsyncTaskDialog::run() (UI-only code)
 
 signals:
     void stateChanged();
@@ -310,38 +303,4 @@ private:
     QString title_;
     QString default_message_;
     bool    can_abort_       = true;
-};
-
-/**
- * A dialog showing task progress during the execution of an AsyncTask.
-*/
-class AsyncTaskDialog : public QDialog
-{
-public:
-    AsyncTaskDialog(AsyncTask* task, 
-                    bool auto_close = true,
-                    QWidget* parent = nullptr);
-    virtual ~AsyncTaskDialog();
-
-private:
-    void updateState();
-    void updateProgress();
-    void createUI();
-
-    void setProgressMin();
-    void setProgressMax();
-    void setProgressBusy();
-
-    void setButtonCancel();
-    void setButtonClose();
-    void setButtonCancelling();
-
-    void cancelButtonPressed();
-
-    AsyncTask*    task_          = nullptr;
-    bool          auto_close_    = true;
-
-    QProgressBar* progress_bar_  = nullptr;
-    QLabel*       msg_label_     = nullptr;
-    QPushButton*  cancel_button_ = nullptr;
 };

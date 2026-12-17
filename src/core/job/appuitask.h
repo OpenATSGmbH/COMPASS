@@ -17,19 +17,17 @@
 
 #pragma once
 
-#include <string>
+class AppState;
+class AsyncTask;
 
 /**
- * The main window functions that code below the application layer calls, via COMPASS::mainWindow().
- * Implemented by MainWindow.
+ * Async task helper of the UI helpers in ui/appui.h (here, as it needs the job services).
  */
-class IMainWindow
+namespace app_ui
 {
-public:
-    virtual ~IMainWindow() = default;
 
-    virtual void showResult(const std::string& name) = 0;
-    virtual void importViewPointsSlot() = 0;
-    virtual void liveStopSlot() = 0;
-    virtual void updateMenus() = 0;
-};
+bool runTask(AppState& app_state,
+             AsyncTask& task,
+             bool auto_close = true);
+
+}

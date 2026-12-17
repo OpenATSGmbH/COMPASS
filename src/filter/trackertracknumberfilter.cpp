@@ -200,8 +200,7 @@ void TrackerTrackNumberFilter::loadViewPointConditions (const nlohmann::json& fi
         }
     }
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 void TrackerTrackNumberFilter::setTrackerTrackNum(unsigned int ds_id, unsigned int line_id, const std::string& value)
@@ -280,8 +279,7 @@ void TrackerTrackNumberFilter::updateTrackerDataSources(
     tracker_lines_ = tracker_lines;
     ds_names_ = ds_names;
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 bool TrackerTrackNumberFilter::hasDataSourceName(unsigned int ds_id) const
@@ -302,7 +300,6 @@ void TrackerTrackNumberFilter::updateDataSourcesSlot()
 {
     loginf;
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 

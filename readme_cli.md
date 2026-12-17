@@ -22,6 +22,7 @@ Notes:
 - Configuration of the application still has to be performed using the GUI; the
   application must be set up correctly before command line options can be used.
 - Error or warning messages (and related confirmations) halt automatic task running.
+  Headless (`--headless`, see below) no messages are shown, they go to the log file.
 - `--help` prints the full option list.
 
 ### General options
@@ -29,6 +30,7 @@ Notes:
 | Option | Description |
 |---|---|
 | `--help` | Produce help message |
+| `--headless` | Run without a user interface (no main window, no views, no display needed), needs one of `--quit` (batch run) or `--open_rt_cmd_port` (remote control), see "Headless mode" |
 | `-r`, `--reset` | Reset user configuration and data (factory config copied into `~/.compass/<version>/`) |
 | `--override_cfg_path arg` | Use `~/.compass/<version>/<arg>/` instead of `.../default/` (separate config sets) |
 | `--expert_mode` | Enable expert mode for the session (persistent via `"expert_mode": true` in `~/.compass/<version>/task.json`) |
@@ -36,6 +38,7 @@ Notes:
 | `--open_rt_cmd_port` | Open runtime command TCP port (default 27960), see `readme_rtcmd.md` |
 | `--enable_event_log` | Collect warnings/errors in the event log (query via `get_events` runtime command) |
 | `--no_highdpi` | Disable Qt high-DPI scaling (fixes double-sized UI on some systems) |
+| `--bundled_font arg` | Use the bundled Ubuntu font (`data/fonts/ubuntu`) at the given point size, independent of the desktop settings, e.g. `11` for reproducible screenshots. Always used on Windows (default: size of the Windows UI font) and headless (default: 9 pt) |
 | `--quit` | Quit after finishing all previous steps |
 
 ### Database and data context
@@ -173,6 +176,42 @@ missing field gets its default. A value that is not readable is rejected.
 ```json
 {"report_figure_options": {"histogram_log_scale": false, "export_width": 600, "export_height": 600}}
 ```
+
+## Headless mode
+
+`--headless` runs COMPASS without a user interface: no main window, no views, no dialogs, no
+display or GPU needed (e.g. servers, containers). On Linux the Qt platform is set to `offscreen`
+unless `QT_QPA_PLATFORM` is set; Windows keeps its default platform. `compass_handler` accepts
+the option as well (same platform, no crash or error message boxes).
+
+```bash
+./COMPASS-release_x86_64.AppImage --headless --open_db /data/file.db \
+  --reconstruct_references --evaluate \
+  --export_report "EUROCAE ED-87E Evaluation" --quit
+```
+
+- Needs one of `--quit` (batch run) or `--open_rt_cmd_port` (remote control, ended with the
+  `quit` command); `--list_contexts` alone also works. Without them nothing could end the run,
+  so the start fails with an error.
+- The configuration is set up in the GUI beforehand. A headless run saves it on quit (unless
+  `--no_cfg_save`), the configured views are written back unchanged.
+- No questions or messages; tasks run with their configured settings, as runtime commands do.
+  Warnings and errors go to the log file, a failed step does not stop the following ones.
+- `--load_data` loads the data, but there are no views to show it.
+- Not available: `--export_view_points_report` (the start fails), the runtime commands `uiset`,
+  `uiget`, `uiget_json`, `uiinject`, `uirefresh`, `uifiledialog` and `export_view_points_report`
+  (unknown commands) and `set_map` (fails, no Geographic View).
+- `set_view_point` applies the view point's filters and selects its data after the load; there
+  are no views to show it or its annotations.
+- Report figures use the bundled Ubuntu font, 9 pt unless `--bundled_font` is given.
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | Run ended normally. Failed steps do not change the exit code, see the log file |
+| -1 (255 on Linux) | Start failed: neither `--quit` nor `--open_rt_cmd_port`, unknown `--set_context`, or the configuration folder of an older version must be deleted first (start the GUI once or delete `~/.compass`) |
+| 10 | A window was about to be shown, which would wait for a user; the log names the window (stray window guard) |
 
 ## Examples
 

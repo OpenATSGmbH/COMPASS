@@ -18,9 +18,7 @@
 #include "reconstructortask.h"
 #include "logmodel.h"
 #include "appstate.h"
-#include "dialogs.h"
 
-#include "reconstructortaskdialog.h"
 #include "db_context_manager.h"
 #include "data_source.h"
 #include "dbcontent/dbcontent.h"
@@ -58,12 +56,7 @@
 #include "report/section.h"
 #include "report/sectioncontenttable.h"
 
-#include <QApplication>
-#include <QMessageBox>
-#include <QProgressDialog>
 #include <QThread>
-#include <QPushButton>
-#include <QLabel>
 #include <QElapsedTimer>
 
 
@@ -221,9 +214,9 @@ bool ReconstructorTask::canRun()
 void ReconstructorTask::updateProgressSlot(const QString& msg, bool add_slice_progress, int slice_idx)
 {
     logdbg << "slice " << add_slice_progress
-           << " dialog " << (progress_dialog_ != nullptr);
+           << " active " << progress_active_;
 
-    if (!progress_dialog_)
+    if (!progress_active_)
         return;
 
     if (slice_idx < 0)
@@ -257,7 +250,7 @@ void ReconstructorTask::updateProgressSlot(const QString& msg, bool add_slice_pr
     }
 
     logdbg << "slice " << add_slice_progress
-           << " dialog " << (progress_dialog_ != nullptr) << " progress " << progress << " done " << done_ ;
+           << " active " << progress_active_ << " progress " << progress << " done " << done_ ;
 
     pmsg += ("<br><br><div align='left'>Elapsed: "
              + String::timeStringFromDouble(time_elapsed_s, false)+ " </div>").c_str();
@@ -352,13 +345,22 @@ void ReconstructorTask::updateProgressSlot(const QString& msg, bool add_slice_pr
         }
     }
 
-    progress_dialog_->setLabelText("<html>"+pmsg+"</html>");
+    progress_text_ = "<html>"+pmsg+"</html>";
 
     if (done_)
-        progress_dialog_->setValue(progress_dialog_->maximum());
+        progress_value_ = 100;
     else
-        progress_dialog_->setValue(progress_dialog_->maximum() * progress);
-    
+        progress_value_ = 100 * progress;
+
+    // coarse progress in the log, in steps of 10 percent
+    if (progress_value_ >= progress_logged_ + 10)
+    {
+        progress_logged_ = progress_value_ - progress_value_ % 10;
+        loginf << msg.toStdString() << " " << progress_logged_ << "%";
+    }
+
+    emit progressChangedSignal();
+
     Async::waitAndProcessEventsFor(50);
 }
 
@@ -477,27 +479,13 @@ void ReconstructorTask::run()
     auto& table = section.getTable("Info");
     table.addRow({"Begin", Time::toString(run_start_time_), ""});
 
-    QLabel* tmp_label = new QLabel();
-    tmp_label->setTextFormat(Qt::RichText);
+    progress_active_      = true;
+    progress_cancellable_ = false;
+    progress_text_        = "Reconstructing...";
+    progress_value_       = 0;
+    progress_logged_      = 0;
 
-    progress_dialog_.reset(new QProgressDialog("Reconstructing...", "Cancel", 0, 100,
-                                               Dialogs::statusDialogParent()));
-    progress_dialog_->setObjectName("reconstruction_progress_dialog");
-    progress_dialog_->setWindowTitle("Reconstructing References");
-    progress_dialog_->setMinimumWidth(600);
-    progress_dialog_->setLabel(tmp_label);
-    progress_dialog_->setAutoClose(false);
-    progress_dialog_->setAutoReset(false);
-    progress_dialog_->setCancelButton(nullptr);
-    // modal only for interactive runs: modality makes the window manager re-assert
-    // focus on the dialog whenever its geometry changes, and the label (elapsed/
-    // remaining times, association table) resizes it on every progress update -
-    // in batch runs that steals os focus from other applications all the time
-    progress_dialog_->setModal(allow_user_interactions_);
-    // do not steal os focus from other applications when popping up
-    progress_dialog_->setAttribute(Qt::WA_ShowWithoutActivating, true);
-
-    progress_dialog_->show();
+    emit progressStartedSignal(); // the UI shows the progress (ReconstructorProgressDialog)
 
     if (cancelled_)
         return;
@@ -598,17 +586,8 @@ void ReconstructorTask::deleteAssociationsDoneSlot()
     // enable canceling - interactive runs only: in batch runs a stray keystroke
     // landing in the (focus-stealing) dialog hit the cancel button / Escape-reject
     // and silently cancelled the whole run (observed 2026-08-19)
-    traced_assert(progress_dialog_);
-
-    if (allow_user_interactions_)
-    {
-        QPushButton* cancel_button = new QPushButton("Cancel");
-        cancel_button->setObjectName("cancel_button");
-        progress_dialog_->setCancelButton(cancel_button);
-
-        connect(progress_dialog_.get(), &QProgressDialog::canceled,
-                this, &ReconstructorTask::runCancelledSlot);
-    }
+    if (allowUserInteractions())
+        progress_cancellable_ = true; // the display adds its cancel button on the update below
 
     updateProgressSlot("Initializing", false);
 
@@ -1133,11 +1112,11 @@ void ReconstructorTask::writeDoneSlot()
     // doneSignal must mean "all cleanup is complete" so that the RT-command
     // gating on it (RTCommandReconstructReferences) doesn't release the
     // next command before this slot's tail (malloc_trim, etc.) has run.
-    // The dialog-cancel path in non-interactive mode used to emit it from
-    // runCancelledSlot's early-return, which fires synchronously inside
-    // endReconstruction's progress_dialog_->close() above - that put the
-    // signal BEFORE malloc_trim. Now the normal-completion path emits it
-    // here; the early-return below no longer emits.
+    // The dialog-cancel path in non-interactive mode used to emit it from the
+    // cancel slot's early-return, which fired synchronously inside the
+    // progress dialog close in endReconstruction above - that put the
+    // signal BEFORE malloc_trim. Now only the normal-completion path emits
+    // it here; cancelRun() returns early on a finished run.
     if (was_last)
         emit doneSignal();
 }
@@ -1164,9 +1143,7 @@ void ReconstructorTask::endReconstruction()
 
     done_ = true;
 
-    traced_assert(progress_dialog_);
-    progress_dialog_->setCancelButtonText("OK");
-
+    // the display turns its cancel button into "OK" on this update (done)
     updateProgressSlot("Reference Calculation Done", true);
 
     if (debug_settings_.debug_)
@@ -1254,10 +1231,11 @@ void ReconstructorTask::endReconstruction()
 
     manager().endTaskResultWriting(true, true);
 
-    if (!allow_user_interactions_)
+    if (!allowUserInteractions())
     {
-        //auto-close dialog
-        progress_dialog_->close();
+        //auto-close the progress display (with user interaction it waits for "OK")
+        progress_active_ = false;
+        emit progressEndedSignal();
     }
 }
 
@@ -1280,46 +1258,23 @@ void ReconstructorTask::sectorsChangedSlot()
     }
 }
 
-void ReconstructorTask::runCancelledSlot()
+/**
+ * Notice: a finished run is not cancelled any more ("OK" of the progress display only closes it,
+ * doneSignal comes from writeDoneSlot's tail - emitting it here would fire before its malloc_trim,
+ * which caused std::bad_alloc in a subsequent evaluate RT command, see doc/evaluations.md).
+ */
+void ReconstructorTask::cancelRun()
 {
     loginf << "done_ " << done_;
 
-    traced_assert(progress_dialog_);
-
-    if (done_) // already done, cancel only to close
-    {
-        //close progress dialog
-        progress_dialog_.reset();
-
-        // doneSignal is emitted from writeDoneSlot's tail in this path -
-        // not here. Emitting from this slot would fire BEFORE writeDoneSlot
-        // completes its malloc_trim, since this slot is reached
-        // synchronously via the dialog-close in endReconstruction (which
-        // runs inside writeDoneSlot). That race caused std::bad_alloc in
-        // the subsequent evaluate RT command (see doc/evaluations.md).
+    if (done_)
         return;
-    }
 
-    progress_dialog_->setLabelText("Cancelling");
-    progress_dialog_->setCancelButton(nullptr);
-        //close progress dialog
-    progress_dialog_.reset();
+    progress_active_ = false; // the progress display is gone, no more updates
 
     currentReconstructor()->cancel();
 
     cancelled_ = true;
-
-    QMessageBox* msg_box = new QMessageBox(Dialogs::statusDialogParent());
-
-    msg_box->setWindowTitle("Cancelling Reconstruction");
-    msg_box->setText("Please wait ...");
-    msg_box->setStandardButtons(QMessageBox::NoButton);
-    msg_box->setWindowModality(Qt::ApplicationModal);
-    // do not steal os focus from other applications when popping up
-    msg_box->setAttribute(Qt::WA_ShowWithoutActivating, true);
-    msg_box->show();
-
-    Async::waitAndProcessEventsFor(50);
 
     DBContentManager& dbcontent_man = manager().dbContentManager();
 
@@ -1355,9 +1310,6 @@ void ReconstructorTask::runCancelledSlot()
 
     done_ = true;
     Utils::System::trimMemory(); // release unused memory
-
-    msg_box->close();
-    delete msg_box;
 
     manager().endTaskResultWriting(false);
 
@@ -1728,15 +1680,5 @@ void ReconstructorTask::deleteCalculatedReferences() // called in async
     // emit done in run
 
     loginf << "done";
-}
-
-void ReconstructorTask::showDialog()
-{
-    ReconstructorTaskDialog dlg(*this, QApplication::activeWindow());
-    if (dlg.exec() == QDialog::Rejected)
-        return;
-
-    traced_assert(canRun());
-    run();
 }
 

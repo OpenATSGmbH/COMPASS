@@ -18,8 +18,6 @@
 #include "asteriximporttask.h"
 #include "logmodel.h"
 #include "appstate.h"
-#include "dialogs.h"
-#include "asteriximportprogressdialog.h"
 #include "asteriximportprobeaggregator.h"
 #include "asterixnetworkreplaysender.h"
 #include "asterixreporthelpers.h"
@@ -43,17 +41,16 @@
 #include "db_context_manager.h"
 #include "files.h"
 #include "logger.h"
-#include "asteriximporttaskdialog.h"
 #include "traced_assert.h"
 #include "stringconv.h"
 #include "system.h"
 #include "taskmanager.h"
-#include "imainwindow.h"
 #include "timeconv.h"
 #include "projection.h"
 #include "projectionmanager.h"
 #include "jobmanager.h"
 #include "asynctask.h"
+#include "appuitask.h"
 #include "dbcontent.h"
 
 #include <jasterix/category.h>
@@ -61,13 +58,9 @@
 #include <jasterix/jasterix.h>
 #include <jasterix/refedition.h>
 
-#include <QApplication>
 #include <QCoreApplication>
 #include <QElapsedTimer>
-#include <QMessageBox>
 #include <QThread>
-#include <QMessageBox>
-#include <QPushButton>
 #include <QTimer>
 
 #include <algorithm>
@@ -439,7 +432,7 @@ void ASTERIXImportTask::sourceChanged()
     // skip the network probe (10s UDP listen) when driven non-interactively
     // (e.g. via the import_asterix_network rt-command) - the caller wants the
     // import to start immediately
-    if (source_.isNetworkType() && !allow_user_interactions_)
+    if (source_.isNetworkType() && !allowUserInteractions())
     {
         loginf << "skipping network probe (non-interactive mode)";
 
@@ -754,7 +747,7 @@ void ASTERIXImportTask::testFileDecoding()
     };
 
     AsyncFuncTask task(check_decoding, "Testing Decoding", "Please wait...", false);
-    task.runAsyncDialog(true, nullptr);
+    app_ui::runTask(manager().appState(), task);
 
     // restore chunk sizes for actual import
     jASTERIX::frame_chunk_size      = saved_frame_chunk;
@@ -988,9 +981,10 @@ void ASTERIXImportTask::run() // , bool create_mapping_stubs
     {
         last_file_progress_time_ = boost::posix_time::microsec_clock::local_time();
 
-        updateFileProgressDialog(true);
+        file_abort_requested_  = false;
+        file_progress_writing_ = false;
 
-        file_progress_dialog_->show();
+        updateFileProgress(true); // announces the file progress, the UI shows it
 
         boost::posix_time::ptime start_time = boost::posix_time::microsec_clock::local_time();
 
@@ -1053,16 +1047,9 @@ void ASTERIXImportTask::decodeASTERIXDoneSlot()
     {
         loginf << "error";
 
+        // shown by the UI when the import is done (MainWindow::asterixImportDoneSlot)
         error_         = decode_job_->error();
         error_message_ = decode_job_->errorMessage();
-
-        if (allow_user_interactions_)
-        {
-            QMessageBox msgBox(QApplication::activeWindow());
-            msgBox.setText(("Decoding error: " + error_message_ + "\n\nPlease check the decoder settings.").c_str());
-            msgBox.setIcon(QMessageBox::Warning);
-            msgBox.exec();
-        }
     }
 
     decode_job_ = nullptr;
@@ -1092,7 +1079,7 @@ void ASTERIXImportTask::addDecodedASTERIXSlot()
 
     if (source_.isFileType())
     {
-        if (file_progress_dialog_->wasAborted())
+        if (file_abort_requested_)
         {
             stop();
             return;
@@ -1363,7 +1350,7 @@ void ASTERIXImportTask::postprocessDoneSlot()
             --num_packets_in_processing_;
 
             if (source_.isFileType())
-                updateFileProgressDialog();
+                updateFileProgress();
         }
 
         logdbg << "no data,"
@@ -1543,7 +1530,7 @@ void ASTERIXImportTask::insertDoneSlot()
     {
         logdbg << "num_packets_in_processing " << num_packets_in_processing_;
 
-        updateFileProgressDialog();
+        updateFileProgress();
     }
 
     // has to be after file progress dialog update since calls processEvents and thus creates race condition
@@ -1566,7 +1553,7 @@ void ASTERIXImportTask::insertDoneSlot()
     if (queued_insert_buffers_.size())
     {
         logdbg << "inserting, thread " << QThread::currentThreadId()
-               << " main " << QApplication::instance()->thread()->currentThreadId();
+               << " main " << QCoreApplication::instance()->thread()->currentThreadId();
         insertData();
     }
 
@@ -1741,7 +1728,7 @@ void ASTERIXImportTask::replaySenderDoneSlot()
     replay_senders_.clear();
 
     if (replay_stop_at_end_ && running_ && manager().appState().appMode() != AppMode::Offline)
-        manager().mainWindow().liveStopSlot();
+        emit liveStopRequestedSignal();
 }
 
 /**
@@ -1878,8 +1865,6 @@ void ASTERIXImportTask::checkAllDone()
                 << ss.str();
         }
 
-        manager().mainWindow().updateMenus(); // re-enable import menu
-
         logdbg << "refresh";
 
         refreshjASTERIX();
@@ -1890,7 +1875,7 @@ void ASTERIXImportTask::checkAllDone()
 
         logdbg << "status logging";
 
-        if (!allow_user_interactions_)
+        if (!allowUserInteractions())
         {
             logdbg << "deleting status widget";
         }
@@ -1940,13 +1925,12 @@ void ASTERIXImportTask::checkAllDone()
             insert_slot_connected_ = false;
         }
 
-        //close dialog
-        if (source_.isFileType() && file_progress_dialog_)
+        //end the file progress (the UI closes its dialog)
+        if (source_.isFileType() && file_progress_active_)
         {
-            file_progress_dialog_ = nullptr;
+            file_progress_active_ = false;
+            emit fileProgressDoneSignal();
         }
-
-        QApplication::restoreOverrideCursor();
 
         // append this import to the persistent "ASTERIX Import" task result.
         // Skip on cancel/error: we never open the result so previous content
@@ -1955,7 +1939,7 @@ void ASTERIXImportTask::checkAllDone()
         {
             beginResultReport();
             buildResultReport(boost::posix_time::microsec_clock::local_time());
-            manager().endTaskResultWriting(true, allow_user_interactions_);
+            manager().endTaskResultWriting(true, allowUserInteractions());
         }
 
         // Persist the obfuscation maps so the next import (this run or the
@@ -2000,20 +1984,17 @@ bool ASTERIXImportTask::maxLoadReached()
 
 /**
 */
-void ASTERIXImportTask::updateFileProgressDialog(bool force)
+void ASTERIXImportTask::updateFileProgress(bool force)
 {
     if (stopped_)
         return;
 
     traced_assert(source_.isFileType());
 
-    if (!file_progress_dialog_)
+    if (!file_progress_active_)
     {
-        file_progress_dialog_.reset(
-            new ASTERIXImportProgressDialog(source_, Dialogs::statusDialogParent()));
-        file_progress_dialog_->setWindowModality(Qt::ApplicationModal);
-        // do not steal os focus from other applications when popping up
-        file_progress_dialog_->setAttribute(Qt::WA_ShowWithoutActivating, true);
+        file_progress_active_ = true;
+        emit fileProgressStartedSignal();
 
         force = true;
     }
@@ -2046,13 +2027,18 @@ void ASTERIXImportTask::updateFileProgressDialog(bool force)
 
     if (decoding)
     {
-        file_progress_dialog_->updateStatus(status);
+        file_progress_status_  = status;
+        file_progress_writing_ = false;
+
+        emit fileProgressChangedSignal();
     }
     else if (!last_file_progress_filename_.empty())
     {
         // decoding is done, the queued data is being written. before the decode job exists
         // the dialog keeps its initial message
-        file_progress_dialog_->setMessage("Writing to Database...");
+        file_progress_writing_ = true;
+
+        emit fileProgressChangedSignal();
     }
 }
 
@@ -2075,22 +2061,6 @@ void ASTERIXImportTask::onConfigurationChanged(const std::vector<std::string>& c
 
 /**
 */
-void ASTERIXImportTask::runDialog(QWidget* parent)
-{
-    //show dialog
-    ASTERIXImportTaskDialog dlg(*this, parent);
-
-    //canceled?
-    if (dlg.exec() != QDialog::Accepted)
-        return;
-
-    //enable user interactions
-    allowUserInteractions(true);
-
-    //otherwise run import
-    run();
-}
-
 namespace
 {
     /// Middle-ellipsis a string to fit `max_chars`. Preserves the file
@@ -2406,10 +2376,10 @@ void ASTERIXImportTask::buildResultReport(const boost::posix_time::ptime& end_ti
     // For network mode, source_.files() carries the synthesized probe entry -
     // it's already covered by the loop above. No extra handling.
 
-    // Sections cache their content widget after first display. We have just
-    // appended new rows/sections to a report that may already be visible in
-    // the Task Results panel; rebuild every section's UI so the additions
-    // show up without the user having to re-open the result.
+    // We have just appended new rows/sections to a report that may already be
+    // visible in the Task Results panel; the report UI builds the shown sections
+    // again (Report::contentsChangedSignal) so the additions show up without the
+    // user having to re-open the result.
     report->updateContents();
 }
 

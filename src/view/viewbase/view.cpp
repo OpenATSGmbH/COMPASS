@@ -20,6 +20,7 @@
 #include "logger.h"
 #include "viewcontainer.h"
 #include "viewmanager.h"
+#include "viewdeckmanager.h"
 #include "viewwidget.h"
 #include "viewabledataconfig.h"
 #include "dbcontentmanager.h"
@@ -88,10 +89,19 @@ View::View(nlohmann::json& config, ViewContainer* parent)
     connect(&view_manager_, &ViewManager::showViewPointSignal, this, &View::showViewPointSlot);
     connect(&view_manager_, &ViewManager::reloadStateChanged, this, &View::viewManagerReloadStateChanged);
     connect(&view_manager_, &ViewManager::automaticUpdatesChanged, this, &View::viewManagerAutoUpdatesChanged);
-    connect(&view_manager_, &ViewManager::presetEdited, this, &View::presetEdited);
+    connect(&deckManager().viewPresets(), &ViewPresets::presetEdited, this, &View::presetEdited);
 
     //do not write view name to presets
     addJSONExportFilter(Configurable::JSONExportType::Preset, Configurable::JSONExportFilterType::ParamID, "name");
+}
+
+/**
+ * Notice: reached through the container, which belongs to the deck manager.
+ */
+ViewDeckManager& View::deckManager() const
+{
+    traced_assert(container_);
+    return container_->deckManager();
 }
 
 /**
@@ -101,9 +111,9 @@ Just deleting a view is totally feasible and will remove the view from its ViewC
  */
 View::~View()
 {
-    // unregister from manager
-    if (view_manager_.isRegistered(this))
-        view_manager_.unregisterView(this);
+    // unregister from the view registry
+    if (deckManager().isRegistered(this))
+        deckManager().unregisterView(this);
 
     // remove view from container widget first, then delete it
     //container_->removeView(this);
@@ -122,8 +132,8 @@ bool View::init()
 
     traced_assert(!init_);
 
-    // register in manager
-    view_manager_.registerView(this);
+    // register in the view registry
+    deckManager().registerView(this);
 
     // add view to container widget
     //container_->addView(this);
@@ -259,12 +269,6 @@ void View::constructWidget()
     central_hlayout->addWidget(widget_);
     central_vlayout->addLayout(central_hlayout);
 }
-
-/**
-@brief Will delete the view and show the given error message.
-@param err An error message.
- */
-void View::viewShutdown(const std::string& err) { view_manager_.viewShutdown(this, err); }
 
 /**
 */
@@ -724,7 +728,7 @@ void View::presetEdited(ViewPresets::EditAction ea)
 {
     traced_assert(ea.valid());
 
-    const auto& presets = view_manager_.viewPresets().presets();
+    const auto& presets = deckManager().viewPresets().presets();
 
     if (ea.mode == ViewPresets::EditMode::Add)
     {

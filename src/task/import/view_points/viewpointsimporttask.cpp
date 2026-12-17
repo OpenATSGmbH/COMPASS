@@ -17,7 +17,6 @@
 
 #include "viewpointsimporttask.h"
 #include "logmodel.h"
-#include "viewpointsimporttaskdialog.h"
 #include "taskmanager.h"
 #include "dbinterface.h"
 #include "files.h"
@@ -29,15 +28,12 @@
 #include "asteriximporttask.h"
 #include "timeconv.h"
 #include "async.h"
+#include "appui.h"
 
 #include <fstream>
 
 #include <QCoreApplication>
-#include <QApplication>
 #include <QThread>
-#include "questiondialog.h"
-
-#include <QMessageBox>
 
 #include "boost/date_time/posix_time/posix_time.hpp"
 
@@ -60,17 +56,6 @@ ViewPointsImportTask::ViewPointsImportTask(nlohmann::json& config, TaskManager* 
 
 ViewPointsImportTask::~ViewPointsImportTask()
 {
-}
-
-void ViewPointsImportTask::showDialog()
-{
-    ViewPointsImportTaskDialog dialog (*this, QApplication::activeWindow());
-
-    if (dialog.exec() == QDialog::Rejected)
-        return;
-    
-    traced_assert(canRun());
-    run();
 }
 
 // void ViewPointsImportTask::dialogImportSlot()
@@ -151,35 +136,16 @@ void ViewPointsImportTask::run()
     done_ = false;
     stopped_ = false;
 
-    DBInterface& db_interface = manager().dbInterface();
-
-    // check and clear existing ones
-    if(db_interface.existsViewPointsTable() && db_interface.viewPoints().size() && allow_user_interactions_)
-    {
-        if (QuestionDialog::ask(nullptr, "Clear Existing View Points",
-                "There are already view points defined in the database.\n\n"
-                "Do you agree to delete all view points?"))
-        {
-            loginf << "deleting all view points";
-        }
-        else
-        {
-            loginf << "aborted";
-
-            done_ = true;
-            return;
-        }
-    }
-
+    // existing view points are replaced (the UI asks before the run, see MainWindow::importViewPointsSlot)
     manager().logStore().logInfo("ViewPoints Import") << "started, clearing previous viewpoints";
 
-    QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
+    {
+        BusyScope busy(manager().appState());
 
-    manager().viewManager().loadViewPoints(current_data_);
+        manager().viewManager().loadViewPoints(current_data_);
 
-    manager().logStore().logInfo("ViewPoints Import") << "imported";
-
-    QApplication::restoreOverrideCursor();
+        manager().logStore().logInfo("ViewPoints Import") << "imported";
+    }
 
     // datasets
     if (current_data_.contains(ViewPointKeys::VP_CONTEXT_KEY))

@@ -44,8 +44,6 @@ namespace ResultReport
     struct SectionContentViewable;
 }
 
-class QMenu;
-
 /**
  */
 struct TaskResultContentID
@@ -183,12 +181,6 @@ public:
     
     void postprocessTable(ResultReport::SectionContentTable* table);
 
-    bool customContextMenu(QMenu& menu, 
-                           ResultReport::SectionContentTable* table, 
-                           unsigned int row);
-    bool customMenu(QMenu& menu,
-                    ResultReport::SectionContent* content);
-    
     bool hasCustomTooltip(const ResultReport::SectionContentTable* table, 
                           unsigned int row,
                           unsigned int col) const;
@@ -275,13 +267,6 @@ protected:
     virtual void toJSON_impl(nlohmann::json& root_node) const {};
     virtual bool fromJSON_impl(const nlohmann::json& j) { return true; };
 
-    //reimplement for custom context menus
-    virtual bool customContextMenu_impl(QMenu& menu, 
-                                        ResultReport::SectionContentTable* table, 
-                                        unsigned int row) { return false; }
-    virtual bool customMenu_impl(QMenu& menu, 
-                                 ResultReport::SectionContent* content) { return false; }
-    
     //reimplement for custom tooltips
     virtual bool hasCustomTooltip_impl(const ResultReport::SectionContentTable* table, 
                                        unsigned int row,

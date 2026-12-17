@@ -18,7 +18,6 @@
 #include "projectionmanager.h"
 #include "global.h"
 #include "logger.h"
-#include "projectionmanagerwidget.h"
 #include "rs2gprojection.h"
 #include "idbvariableresolver.h"
 #include "db_context_manager.h"
@@ -757,21 +756,6 @@ ProjectionManager::doUpdateRadarPlotPositionCalculations (std::map<std::string, 
     }
 
     return {transformation_errors, update_buffers};
-}
-
-ProjectionManagerWidget* ProjectionManager::widget()
-{
-    if (!widget_)
-    {
-        widget_.reset(new ProjectionManagerWidget(*this));
-    }
-    traced_assert(widget_);
-    return widget_.get();
-}
-
-void ProjectionManager::deleteWidget()
-{
-    widget_ = nullptr;
 }
 
 boost::optional<std::pair<double, double>> ProjectionManager::fftExpectedPosition(

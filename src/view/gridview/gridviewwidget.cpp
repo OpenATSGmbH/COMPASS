@@ -42,6 +42,9 @@ GridViewWidget::GridViewWidget(GridView* view, QWidget* parent)
 {
     render_widget_ = new GridViewRenderWidget;
 
+    // busy display while an image export loads the map
+    render_widget_->background().setAppState(&view->viewManager().appState());
+
     auto render_widget = render_widget_;
     auto model         = &view->model();
 
@@ -251,7 +254,7 @@ GridBackgroundSectorsItem* GridViewWidget::sectorsRootItem() const
 void GridViewWidget::layerPanelAttached()
 {
     auto view  = getView();
-    auto model = view->model().layerPanelModel();
+    auto model = layerPanelModel();
     if (!model)
         return;
 

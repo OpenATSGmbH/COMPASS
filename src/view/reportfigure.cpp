@@ -23,9 +23,10 @@
 #include "gridviewmodel.h"
 #include "gridviewrenderwidget.h"
 #include "grid2dlayer.h"
-#include "variableview.h"
+#include "viewannotations.h"
 #include "viewpointgenerator.h"
 #include "viewpointkeys.h"
+#include "db_context_manager.h"
 #include "apppalette.h"
 #include "logger.h"
 #include "traced_assert.h"
@@ -291,6 +292,10 @@ namespace
 
         auto widget = std::make_unique<GridViewRenderWidget>(parent);
 
+        // busy display while the export loads the map
+        if (ctx_man)
+            widget->background().setAppState(&ctx_man->appState());
+
         configure(*widget, entry, image_palette);
 
         //the navigate tool of the widget moves the chart with the mouse, a report figure has no interaction
@@ -401,7 +406,7 @@ std::vector<RenderEntry> selectRenderEntries(const nlohmann::json& view_point)
     for (const auto& info : kindInfos())
     {
         //the order of the view of this kind
-        const auto groups = VariableView::scanForAnnotations(view_point, { info.feature_type });
+        const auto groups = view_annotations::scanForAnnotations(view_point, { info.feature_type });
 
         unsigned int annotation_index = 0;
 

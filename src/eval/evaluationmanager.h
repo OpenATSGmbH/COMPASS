@@ -52,12 +52,10 @@ class SectorLayer;
 struct EvaluationSettings;
 class EvaluationTargetFilter;
 
-namespace dbContent 
+namespace dbContent
 {
     class VariableSet;
 }
-
-class QWidget;
 
 /**
  */
@@ -100,7 +98,7 @@ public:
     void clearData();
 
     Result canEvaluate() const;
-    Result evaluate(bool show_dialog, const std::string& custom_result_name = "");
+    Result evaluate(const std::string& custom_result_name = ""); // empty name = suggested by the calculator
 
     //data loading
     bool needsAdditionalVariables() const override;
@@ -133,17 +131,6 @@ public:
 
     //target list
     void applyTargetFilter(dbContent::TargetCache& target_data) override;
-
-    void editTargetFilter(dbContent::TargetModel& model, QWidget* parent) override;
-    bool editTimestampConditions(QWidget* parent) override;
-    bool editExcludedTimeWindows(const std::string& utns,
-                                 Utils::TimeWindowCollection& time_windows,
-                                 QWidget* parent) override;
-    bool editExcludedRequirements(const std::string& utns,
-                                  std::set<std::string>& selected_requirements,
-                                  const std::set<std::string>& all_requirements,
-                                  std::string& comment,
-                                  QWidget* parent) override;
 
     //other stuff
     EvaluationTargetFilter& targetFilter() const;

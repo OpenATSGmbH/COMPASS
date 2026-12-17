@@ -17,12 +17,14 @@
 
 #include "compassroot.h"
 #include "mainwindow.h"
+#include "app_commands.h"
 
 #include "evaluationmanager.h"
 #include "taskmanager.h"
 #include "asteriximporttask.h"
 #include "reconstructortask.h"
 #include "viewmanager.h"
+#include "viewdeckmanager.h"
 #include "filtermanager.h"
 
 #include "compass.h"
@@ -39,14 +41,20 @@
 #include "rtcommand_runner.h"
 #include "rtcommand_registry.h"
 #include "async.h"
+#include "appstate.h"
+#include "widgetappui.h"
 
 #include "logmodel.h"
+#include "configurationmanager.h"
 #include "config.h"
 #include "logger.h"
 #include "traced_assert.h"
 
 #include "global.h"
 
+#include <QApplication>
+#include <QDialog>
+#include <QTimer>
 
 /**
  * Creates COMPASS and all managers, and wires them.
@@ -84,8 +92,16 @@ CompassRoot::CompassRoot(ConfigurationManager& config_manager,
 
     startManagers();
 
+    auto& cmd_registry = rtcommand::RTCommandRegistry::instance();
+
     for (auto plugin : app_hooks_.plugins)
-        plugin->initCommands(rtcommand::RTCommandRegistry::instance(), *this);
+        plugin->initCommands(cmd_registry, *this);
+
+    // commands of the executable (extra commands) and of the app level
+    if (app_hooks_.register_commands)
+        app_hooks_.register_commands(cmd_registry, *this);
+
+    app_commands::init_commands(cmd_registry, *this);
 
     view_manager_->setLiveImportBacklogSizeFunc([ this ] () { return task_manager_->asterixImporterTask().numPacketsInProcessing(); });
     compass_->setShutdownSequence([ this ] () { shutdown(); });
@@ -104,6 +120,8 @@ CompassRoot::~CompassRoot()
         compass_->shutdown();
     }
 
+    compass_->appState().setAppUI(nullptr);
+
     destroyManagers();
 
     compass_.reset();
@@ -115,6 +133,12 @@ void CompassRoot::init()
 {
     traced_assert(task_manager_);
     task_manager_->init();
+
+    traced_assert(eval_manager_);
+    eval_manager_->init();
+
+    traced_assert(view_manager_);
+    view_manager_->init(); // its UI part is created by the main window (initUI)
 }
 
 /**
@@ -166,16 +190,28 @@ SensorStatusTracker& CompassRoot::sensorStatusTracker()
 }
 
 /**
+ * Installs the views in the view manager, which creates the stored view containers through them.
+ * Notice: after the plugins added their views to the view factory. Cleared when the views are closed (shutdown()).
+ */
+void CompassRoot::setViewDeckManager(ViewDeckManager& view_deck_manager)
+{
+    traced_assert(view_manager_);
+    traced_assert(!view_deck_manager_);
+
+    view_deck_manager_ = &view_deck_manager;
+    view_manager_->setViewUI(view_deck_manager_);
+}
+
+/**
  * Creates the main window on first use.
  */
 MainWindow& CompassRoot::mainWindow()
 {
     if (!main_window_)
     {
-        // app mode: the view manager switches after the filter and DB content managers (connectManagers)
-        // and before the main window (its own connection), as when it connected in ViewManager::init()
-        QObject::connect(compass_.get(), &COMPASS::appModeSwitchSignal,
-                         view_manager_.get(), &ViewManager::appModeSwitchSlot);
+        // installed before the main window, which may already show progress while it is set up
+        app_ui_.reset(new WidgetAppUI);
+        compass_->appState().setAppUI(app_ui_.get());
 
         main_window_ = new MainWindow(*this);
 
@@ -183,10 +219,6 @@ MainWindow& CompassRoot::mainWindow()
                          main_window_, &MainWindow::loadingStarted);
         QObject::connect(view_manager_.get(), &ViewManager::loadingDoneSignal,
                          main_window_, &MainWindow::loadingDone);
-
-        compass_->setMainWindow(main_window_);
-        view_manager_->setMainWindow(*main_window_);
-        task_manager_->setMainWindow(*main_window_);
     }
 
     traced_assert(main_window_);
@@ -461,11 +493,18 @@ void CompassRoot::connectManagers()
     QObject::connect(compass, &COMPASS::appModeAboutToSwitchSignal,
                      import_task, &ASTERIXImportTask::appModeSwitchSlot);
 
+    // end of a replay with stop at end
+    QObject::connect(import_task, &ASTERIXImportTask::liveStopRequestedSignal,
+                     compass, [ this ] () { liveStopRequested(); });
+
     QObject::connect(compass, &COMPASS::appModeSwitchSignal,
                      filter_manager_.get(), &FilterManager::appModeSwitchSlot);
     // retained no-op hook (live bookends now synthesized in ViewManager::appModeSwitchSlot)
     QObject::connect(compass, &COMPASS::appModeSwitchSignal,
                      dbcontent_manager_.get(), &DBContentManager::appModeSwitchSlot);
+    // the view manager switches after the filter and DB content managers and before the main window
+    QObject::connect(compass, &COMPASS::appModeSwitchSignal,
+                     view_manager_.get(), &ViewManager::appModeSwitchSlot);
 
     // results of the evaluation are locked when radar plot positions were recalculated
     QObject::connect(task_manager_.get(), &TaskManager::taskRadarPlotPositionsDoneSignal,
@@ -473,7 +512,7 @@ void CompassRoot::connectManagers()
 
     // features
     QObject::connect(license_manager_.get(), &LicenseManager::changed, task_manager_.get(), &TaskManager::updateFeatures);
-    QObject::connect(license_manager_.get(), &LicenseManager::changed, view_manager_.get(), &ViewManager::updateFeatures);
+    // the views follow the license through the main window (ViewDeckManager::updateFeatures())
 
     // view signals for code below the view layer
     QObject::connect(view_manager_.get(), &ViewManager::loadingDoneSignal,
@@ -522,6 +561,7 @@ void CompassRoot::shutdown()
     // header reads the display names from the DBContent manager. So close the views first.
     traced_assert(view_manager_);
     view_manager_->close();
+    view_deck_manager_ = nullptr; // its views are gone
     managers.view_provider = nullptr;
     view_manager_ = nullptr;
 
@@ -583,4 +623,114 @@ void CompassRoot::destroyManagers()
     unit_manager_ = nullptr;
 
     job_manager_ = nullptr;
+}
+
+/**
+ * Stops the live mode at the end of a replay with stop at end. The main window stops as with its button
+ * (and shows a failure).
+ */
+void CompassRoot::liveStopRequested()
+{
+    if (main_window_)
+    {
+        main_window_->liveStopSlot();
+        return;
+    }
+
+    auto result = compass_->liveStop();
+
+    if (!result.ok())
+        logerr << "live stop failed: " << result.error();
+}
+
+/**
+ * Quits the application from the event loop (runtime command quit), after closing open modal dialogs.
+ */
+void CompassRoot::quit()
+{
+    // e.g. a second quit command => the first request quits
+    if (quit_requested_)
+    {
+        loginf << "quit already requested";
+        return;
+    }
+
+    quit_requested_ = true;
+
+    QTimer::singleShot(100, [ this ] () { quitWhenNoModalDialog(50); });
+}
+
+/**
+ * Ends the application before the event loop quits: unsets the current view point, saves the configuration
+ * (unless disabled) and shuts COMPASS down. Notice: runs only once, the shutdown pumps events and a
+ * second quit or close may arrive meanwhile.
+ */
+void CompassRoot::shutdownApplication()
+{
+    if (shutdown_started_)
+    {
+        loginf << "shutdown already started";
+        return;
+    }
+
+    shutdown_started_ = true;
+
+    view_manager_->unsetCurrentViewPoint(); // needed to remove temporary stuff
+
+    if (save_configuration_)
+        compass_->configManager().saveConfiguration();
+    else
+        loginf << "configuration not saved";
+
+    compass_->shutdown();
+}
+
+/**
+ */
+void CompassRoot::disableConfigurationSaving()
+{
+    logdbg;
+
+    save_configuration_ = false;
+}
+
+/**
+ * Quits when no modal dialog is open. A modal dialog runs its own event loop and
+ * keeps references to the managers. A shutdown inside this loop deletes the managers
+ * before the dialog, and the dialog destructor then uses a deleted manager. So the
+ * dialogs are closed first, and the quit runs from the main event loop.
+ */
+void CompassRoot::quitWhenNoModalDialog(int retries)
+{
+    // shut down meanwhile (e.g. main window closed) => that shutdown quits
+    if (shutdown_started_)
+        return;
+
+    QWidget* modal = QApplication::activeModalWidget();
+
+    if (modal && retries > 0)
+    {
+        loginf << "closing modal dialog '" << modal->windowTitle().toStdString() << "' before quit";
+
+        if (auto* dialog = qobject_cast<QDialog*>(modal))
+            dialog->reject();
+        else
+            modal->close();
+
+        QTimer::singleShot(100, [ this, retries ] () { quitWhenNoModalDialog(retries - 1); });
+        return;
+    }
+
+    if (modal)
+        logwrn << "modal dialog '" << modal->windowTitle().toStdString() << "' still open, quitting";
+
+    if (main_window_)
+    {
+        main_window_->quitSlot();
+        return;
+    }
+
+    shutdownApplication();
+
+    QCoreApplication::quit();
 }

@@ -45,7 +45,7 @@ class AnalysisDataset;
 
 namespace ResultReport { class Section; }
 
-class AnalyzeDataSourceTask : public Task, public Configurable
+class COMPASS_TASK_API AnalyzeDataSourceTask : public Task, public Configurable
 {
     Q_OBJECT
 
@@ -126,8 +126,6 @@ public:
     void initTask() override final;
     bool canRun() override;
     void run() override;
-
-    void showDialog();
 
     /// DSType this task instance analyzes ("MLAT", "ADSB" or "SMR").
     const std::string& dsType() const { return ds_type_; }
@@ -282,6 +280,10 @@ public:
     /// The inspectors write the log scale into their histograms of one data series.
     ReportFigureOptions reportFigureOptionsConfig() const;
     void reportFigureOptionsConfig(const ReportFigureOptions& options);
+
+signals:
+    // the report of a run is written, after doneSignal (the UI switches to it)
+    void resultWrittenSignal(const std::string& result_name);
 
 protected:
     /// Takes over the inspector settings created by inspectorSettingsFactory().

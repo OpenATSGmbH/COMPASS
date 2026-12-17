@@ -30,7 +30,6 @@
 
 #include <boost/optional.hpp>
 
-class QVBoxLayout;
 class QWidget;
 
 class TaskResult;
@@ -110,6 +109,9 @@ public:
     Section* parentSection();
     const Section* parentSection() const;
 
+    TaskResult* taskResult();
+    const TaskResult* taskResult() const;
+
     std::string contentPath() const;
 
     std::string resourceRelDirectory(ResourceDir rdir) const;
@@ -136,8 +138,8 @@ public:
     // Overridden where the tree can be avoided, see SectionContentTable.
     virtual void toJSONText(std::string& str) const;
     
-    virtual void addContentUI(QVBoxLayout* layout, 
-                              bool force_ui_reset) = 0;
+    // new widget showing the content, owned by the caller (the content keeps nothing), nullptr if nothing to show
+    virtual QWidget* createWidget() = 0;
 
     static std::string contentTypeAsString(ContentType type);
     static boost::optional<ContentType> contentTypeFromString(const std::string& type_str);
@@ -173,9 +175,6 @@ protected:
                                ReportExportMode export_style) const override;
 
     virtual bool loadOnDemand();
-
-    TaskResult* taskResult();
-    const TaskResult* taskResult() const;
 
     QWidget* lockStatePlaceholderWidget() const;
 

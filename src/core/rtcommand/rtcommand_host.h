@@ -24,14 +24,16 @@
 
 class AppState;
 class Configurable;
-class QWidget;
 
 namespace rtcommand
 {
 
+class IUIObjectResolver;
+
 /**
  * The application as seen by the runtime command execution (runner, wait conditions, object lookup).
- * - object lookup roots of the command receivers (view containers, views, configuration tree)
+ * - object lookup roots of the command receivers: the configuration tree, the widget roots through the
+ *   resolver installed by the UI host
  * - whether commands have to wait for the views
  * - implemented by COMPASS
  */
@@ -43,10 +45,8 @@ public:
     virtual AppState& appState() = 0;
 
     // object lookup roots
-    virtual QWidget* viewContainerWidget(const std::string& name) = 0;
-    virtual QWidget* latestViewContainerWidget() = 0;
-    virtual QWidget* latestViewWidget() = 0;
     virtual std::pair<FindObjectErrCode, Configurable*> findConfigurable(const std::string& path) = 0; // below the root configurable
+    virtual IUIObjectResolver* uiObjectResolver() = 0; // widget roots, installed by the UI host (nullptr headless)
 
     // true while the views process data => commands are deferred
     virtual bool viewsBusy() = 0;

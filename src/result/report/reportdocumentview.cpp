@@ -18,6 +18,8 @@
 #include "report/reportdocumentview.h"
 #include "report/report.h"
 #include "report/section.h"
+#include "report/sectioncontenttablewidget.h"
+#include "taskresult.h"
 
 #include "logger.h"
 #include "traced_assert.h"
@@ -54,6 +56,39 @@ namespace
         WaitCursor(const WaitCursor&) = delete;
         WaitCursor& operator=(const WaitCursor&) = delete;
     };
+
+    typedef std::map<std::string, QPointer<SectionContentTableWidget>> TableWidgets; // content id -> table widget
+
+    /// widget state of the table widgets of a built section: content id -> state
+    nlohmann::json widgetViewState(const TableWidgets& tables)
+    {
+        nlohmann::json j = nlohmann::json::object();
+
+        for (const auto& [ id, table_widget ] : tables)
+        {
+            if (table_widget)
+                j[ id ] = table_widget->viewState();
+        }
+
+        return j;
+    }
+
+    /// applies the state of widgetViewState() to the table widgets of a built section
+    void applyWidgetViewState(const TableWidgets& tables, const nlohmann::json& state)
+    {
+        if (!state.is_object())
+            return;
+
+        for (const auto& [ id, table_widget ] : tables)
+        {
+            if (!table_widget)
+                continue;
+
+            auto it = state.find(id);
+            if (it != state.end())
+                table_widget->setViewState(*it);
+        }
+    }
 }
 
 /**
@@ -194,6 +229,65 @@ void ReportDocumentView::clear()
 
     updateScrollRange();
     setCurrentSection(nullptr);
+}
+
+/**
+ * Builds the built entries again, e.g. after the report contents changed. Their widget state is kept.
+ */
+void ReportDocumentView::rebuildEntries()
+{
+    if (layout_.empty())
+        return;
+
+    releaseAll();
+
+    build_timer_.start();
+}
+
+/**
+ * Notice: set by the UI host before a report is shown, entries built already keep their providers.
+ */
+void ReportDocumentView::setMenuProvider(task::TaskResultType type, IResultMenuProvider* menu_provider)
+{
+    menu_providers_[ type ] = menu_provider;
+}
+
+/**
+ * Widget state of the section's content widget: from the built one, else the one the section kept.
+ */
+nlohmann::json ReportDocumentView::sectionViewState(Section* section) const
+{
+    if (!section)
+        return {};
+
+    auto index = layout_.indexOf(section);
+    if (index.has_value())
+    {
+        auto it = built_.find(index.value());
+        if (it != built_.end() && it->second.content)
+            return widgetViewState(it->second.tables);
+    }
+
+    return section->widgetViewState();
+}
+
+/**
+ * Applies the widget state to the section's built content widget, else the section keeps it for its next one.
+ */
+void ReportDocumentView::setSectionViewState(Section* section, const nlohmann::json& state)
+{
+    if (!section)
+        return;
+
+    section->setWidgetViewState(state);
+
+    auto index = layout_.indexOf(section);
+    if (!index.has_value())
+        return;
+
+    auto it = built_.find(index.value());
+    if (it != built_.end() && it->second.content)
+        applyWidgetViewState(it->second.tables, state);
 }
 
 /**
@@ -367,16 +461,52 @@ void ReportDocumentView::buildEntry(size_t index, bool preload_ondemand_contents
 {
     const unsigned int generation = generation_;
 
-    QWidget* content = layout_.entry(index).section->getContentWidget(preload_ondemand_contents);
-    traced_assert(content);
+    Section* section = layout_.entry(index).section;
 
-    //the content widget may have run a nested event loop which reset the document
+    //contents of the section, loading may run a nested event loop (task dialog)
+    auto contents = section->loadContents(preload_ondemand_contents);
+
+    //new content widget with the widgets of the contents, owned by the entry widget below
+    QWidget*     content        = new QWidget;
+    QVBoxLayout* content_layout = new QVBoxLayout(content);
+
+    TableWidgets tables;
+
+    for (const auto& c : contents)
+    {
+        QWidget* widget = c->createWidget();
+        if (!widget)
+            continue;
+
+        content_layout->addWidget(widget);
+
+        if (auto table_widget = qobject_cast<SectionContentTableWidget*>(widget))
+            tables[ table_widget->contentTable().id() ] = table_widget;
+    }
+
+    content_layout->addStretch(); // pin the contents to the top, empty space goes below
+
+    //loading or a content widget may have run a nested event loop which reset the document
     if (generation != generation_ || built_.count(index))
+    {
+        content->deleteLater();
         return;
+    }
+
+    //widget state of the section's previous content widget
+    applyWidgetViewState(tables, section->widgetViewState());
+
+    //result specific menu entries of the tables
+    for (const auto& [ id, table_widget ] : tables)
+    {
+        auto it = menu_providers_.find(table_widget->contentTable().taskResult()->type());
+        table_widget->setMenuProvider(it != menu_providers_.end() ? it->second : nullptr);
+    }
 
     BuiltEntry built;
     built.widget  = createEntryWidget(layout_.entry(index), content);
     built.content = content;
+    built.tables  = tables;
 
     built.widget->installEventFilter(this);
     built.widget->show();
@@ -448,11 +578,11 @@ void ReportDocumentView::releaseBuiltEntry(Section* section, const BuiltEntry& b
 {
     built.widget->removeEventFilter(this);
 
-    //the section owns the content widget: it is alive only as long as the section is
+    //kept by the section for its next content widget
     if (built.content)
-        section->releaseContentWidget();
+        section->setWidgetViewState(widgetViewState(built.tables));
 
-    //deferred, the release may run inside an event handler of a child widget
+    //deferred, the release may run inside an event handler of a child widget (deletes the content widget too)
     built.widget->hide();
     built.widget->deleteLater();
 }

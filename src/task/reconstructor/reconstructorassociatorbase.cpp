@@ -26,8 +26,6 @@
 #include "db_context_manager.h"
 #include "number.h"
 
-#include <QApplication>
-
 #define FIND_UTN_FOR_TARGET_MT
 #define FIND_UTN_FOR_TARGET_REPORT_MT
 

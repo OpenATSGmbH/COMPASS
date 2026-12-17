@@ -175,10 +175,9 @@ public:
     // results) detect that they are outdated
     uint64_t configGeneration() const { return config_generation_; }
 
-    void editLabelContents(const std::string& dbcontent_name);
-
     void checkLabelConfig();
     nlohmann::json labelConfig() const;
+    void labelConfig(const nlohmann::json& label_config); // e.g. edited in LabelContentDialog
 
     void addVariables (const std::string& dbcontent_name, dbContent::VariableSet& read_set);
     bool labelVariablesLoaded(); // checks if all label variables are contained in the current buffers

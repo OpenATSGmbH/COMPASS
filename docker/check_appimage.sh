@@ -8,6 +8,7 @@
 #   outside the AppImage although the AppImage bundles a library of that name (broken RUNPATH; transitive
 #   dependencies of system libraries such as libGL are resolved via their own search path and not checked)
 # - a static COMPASS archive (libcompass_*.a) is bundled
+# - the platform plugin xcb (GUI) or offscreen (--headless) is missing
 #
 # Usage: check_appimage.sh <appimage> <build dir with install_manifest.txt>
 
@@ -64,6 +65,13 @@ for file in $EXPECTED; do
             fail "$file: $name found at $path instead of usr/lib/"
         fi
     done < <(ldd "$ROOT$file")
+done
+
+# platform plugins: xcb for the GUI, offscreen for --headless
+for platform in libqxcb.so libqoffscreen.so; do
+    if [[ ! -f "$ROOT/usr/plugins/platforms/$platform" ]]; then
+        fail "missing platform plugin usr/plugins/platforms/$platform"
+    fi
 done
 
 for archive in $(find "$ROOT" -name 'libcompass_*.a'); do

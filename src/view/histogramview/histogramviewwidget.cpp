@@ -23,6 +23,7 @@
 #include "viewtoolwidget.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QHBoxLayout>
 #include <QSettings>
 #include <QSplitter>
@@ -91,8 +92,11 @@ void HistogramViewWidget::registerTools(HistogramView* view)
 
         render_widget->requestRectangle([ render_widget, model ] (const QRectF& rect)
         {
+            // ctrl adds to the selection
+            const bool add_to_selection = QApplication::keyboardModifiers() & Qt::ControlModifier;
+
             if (auto bins = render_widget->binRange(rect))
-                model->selectBins(bins->first, bins->second);
+                model->selectBins(bins->first, bins->second, add_to_selection);
         });
     };
 

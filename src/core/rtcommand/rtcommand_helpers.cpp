@@ -19,15 +19,10 @@
 #include "rtcommand.h"
 
 #include "rtcommand_host.h"
+#include "rtcommand_ui_resolver.h"
 #include "configurable.h"
 #include "stringconv.h"
-#include "test/ui_test_find.h"
 #include "global.h"
-
-#include <QDialog>
-#include <QMainWindow>
-#include <QApplication>
-#include <QMenu>
 
 namespace rtcommand
 {
@@ -74,38 +69,9 @@ boost::optional<std::pair<std::string, std::string>> signalFromObjectPath(const 
 
 
 /**
- * Return the application's main window.
- */
-QMainWindow *mainWindow()
-{
-    for (auto win : qApp->topLevelWidgets())
-    {
-        auto mw = dynamic_cast<QMainWindow *>(win);
-        if (mw)
-            return mw;
-    }
-    return nullptr;
-}
-
-/**
- * Returns the currently active modal dialog.
- */
-QDialog *activeDialog()
-{
-    QWidget *w = qApp->activeModalWidget();
-    if (!w)
-        return nullptr;
-
-    QDialog *dlg = dynamic_cast<QDialog *>(w);
-    if (!dlg)
-        return nullptr;
-
-    return dlg;
-}
-
-/**
  * Finds the QObject described by the given object path.
- * Unifies Configurables and UI elements (e.g. QWidget's).
+ * Unifies Configurables (root "compass") and UI elements (the other roots, resolved by the UI object
+ * resolver of the UI host; without UI they are not resolvable).
  */
 std::pair<rtcommand::FindObjectErrCode, QObject *> getCommandReceiver(const std::string &object_path, IRTCommandHost& host)
 {
@@ -116,119 +82,27 @@ std::pair<rtcommand::FindObjectErrCode, QObject *> getCommandReceiver(const std:
 
     std::string first_part = parts.value().at(0);
     parts.value().erase(parts.value().begin());
+
+    if (first_part != "compass")
+    {
+        //widget roots, e.g. mainwindow, dialog, popup, last_view
+        auto resolver = host.uiObjectResolver();
+        if (!resolver)
+            return {rtcommand::FindObjectErrCode::Invalid, nullptr};
+
+        return resolver->findUIObject(first_part, parts.value());
+    }
+
     std::string remainder = Utils::String::compress(parts.value(), RTCommand::ObjectPathSeparator);
 
-    if (first_part == "mainwindow")
-    {
-        return ui_test::findObject(mainWindow(), remainder.c_str());
-    }
-    else if (first_part.find("window") == 0)
-    {
-        //HACK, ViewContainerWidget could be a non-modal QDialog instead of a free-floating QWidget
-        QString num = QString::fromStdString(first_part).remove("window");
+    std::pair<rtcommand::FindObjectErrCode, Configurable*> ret = host.findConfigurable(remainder);
 
-        bool ok;
-        int idx = num.toInt(&ok);
-        UNUSED_VARIABLE(idx);
+    QObject *obj_casted = dynamic_cast<QObject *>(ret.second);
 
-        if (ok)
-        {
-            QString view_container_name = "ViewWindow" + num;
+    if (!obj_casted)
+        return {rtcommand::FindObjectErrCode::WrongType, nullptr};
 
-            auto container = host.viewContainerWidget(view_container_name.toStdString());
-            if (!container)
-                return std::make_pair(FindObjectErrCode::NotFound, nullptr);
-
-            return ui_test::findObject(container, remainder.c_str());
-        }
-    }
-    else if (first_part == "last_window")
-    {
-        auto last_window = host.latestViewContainerWidget();
-        if (!last_window)
-            return std::make_pair(FindObjectErrCode::NotFound, nullptr);
-
-        return ui_test::findObject(last_window, remainder.c_str());
-    }
-    else if (first_part == "last_view")
-    {
-        auto last_view_widget = host.latestViewWidget();
-        if (!last_view_widget)
-            return std::make_pair(FindObjectErrCode::NotFound, nullptr);
-
-        return ui_test::findObject(last_view_widget, remainder.c_str());
-    }
-    else if (first_part == "dialog")
-    {
-        return ui_test::findObject(activeDialog(), remainder.c_str());
-    }   
-    else if (first_part == "popup")
-    {
-        return ui_test::findObject(QApplication::activePopupWidget(), remainder.c_str());
-    }
-    else if (first_part.size() > 5 && first_part.find("popup") == 0)
-    {
-        //popup<N>: the menu N levels below the active popup menu, e.g. popup1 = the menu
-        //that opened the active submenu
-        int levels = QString::fromStdString(first_part.substr(5)).toInt();
-
-        QWidget* current = QApplication::activePopupWidget();
-        for (int i = 0; i < levels && current; ++i)
-        {
-            QWidget* parent_menu = nullptr;
-            for (auto w : QApplication::topLevelWidgets())
-            {
-                auto menu = dynamic_cast<QMenu*>(w);
-                if (!menu || !menu->isVisible())
-                    continue;
-
-                for (auto a : menu->actions())
-                    if (a->menu() == current)
-                        parent_menu = menu;
-            }
-            current = parent_menu;
-        }
-
-        if (!current)
-            return {rtcommand::FindObjectErrCode::NotFound, nullptr};
-
-        return ui_test::findObject(current, remainder.c_str());
-    }
-    else if (first_part == "toplevel")
-    {
-        //toplevel.<object name>: a visible top-level window, e.g. a non-modal dialog
-        if (parts.value().empty())
-            return {rtcommand::FindObjectErrCode::NotFound, nullptr};
-
-        QString name = QString::fromStdString(parts.value().at(0));
-        parts.value().erase(parts.value().begin());
-        std::string rest = Utils::String::compress(parts.value(), RTCommand::ObjectPathSeparator);
-
-        for (auto w : QApplication::topLevelWidgets())
-            if (w->isVisible() && w->objectName() == name)
-                return ui_test::findObject(w, rest.c_str());
-
-        return {rtcommand::FindObjectErrCode::NotFound, nullptr};
-    }
-    else if (first_part == "focus")
-    {
-        //the widget currently holding keyboard focus - reaches input widgets of
-        //dialogs which do not name their children (e.g. QInputDialog)
-        return ui_test::findObject(QApplication::focusWidget(), remainder.c_str());
-    }
-    else if (first_part == "compass")
-    {
-        std::pair<rtcommand::FindObjectErrCode, Configurable*> ret = host.findConfigurable(remainder);
-
-        QObject *obj_casted = dynamic_cast<QObject *>(ret.second);
-
-        if (!obj_casted)
-            return {rtcommand::FindObjectErrCode::WrongType, nullptr};
-
-        return {rtcommand::FindObjectErrCode::NoError, obj_casted};
-    }
-
-    return {rtcommand::FindObjectErrCode::NotFound, nullptr};
+    return {rtcommand::FindObjectErrCode::NoError, obj_casted};
 }
 
 /**

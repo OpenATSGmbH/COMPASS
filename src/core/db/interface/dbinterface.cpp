@@ -42,15 +42,12 @@
 #include "timeconv.h"
 #include "number.h"
 #include "system.h"
-#include "asynctask.h"
 
 #include "tbbhack.h"
 
 #include <algorithm>
 #include <chrono>
 #include <future>
-#include <QApplication>
-#include <QMessageBox>
 #include <QMutexLocker>
 #include <QThread>
 #include <QElapsedTimer>
@@ -413,7 +410,7 @@ void DBInterface::exportDBFile(const std::string& filename)
  * Cleans the current db.
  * Note that the current database will be closed and reopened for this purpose.
  */
-bool DBInterface::cleanupDB(bool show_dialog)
+Result DBInterface::cleanupDB()
 {
     loginf;
 
@@ -421,26 +418,9 @@ bool DBInterface::cleanupDB(bool show_dialog)
 
     //in-mem => nothing to do
     if (dbInMemory())
-        return true;
+        return Result::succeeded();
 
-    bool ok;
-
-    if (show_dialog)
-    {
-        auto cb = [ this ] (const AsyncTaskState&, AsyncTaskProgressWrapper&) 
-        { 
-            return this->cleanupDBInternal();
-        };
-
-        AsyncFuncTask task(cb, "Optimizing Database", "Optimizing database", false);
-        ok = task.runAsyncDialog();
-    }
-    else
-    {
-        ok = cleanupDBInternal().ok();
-    }
-
-    return ok;
+    return cleanupDBInternal();
 }
 
 /**

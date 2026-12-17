@@ -27,6 +27,8 @@ class LogStore;
 #include <boost/stacktrace.hpp>
 #include <boost/thread/mutex.hpp>
 
+#include <functional>
+
 #define GET_MACRO_01(_1,NAME,...) NAME
 #define GET_MACRO_012(_1,_2,NAME,...) NAME
 #define GET_MACRO_0123(_1,_2,_3,NAME,...) NAME
@@ -130,6 +132,11 @@ public:
     static void log(log4cpp::CategoryStream& strm,
                     const Message& msg);
 
+    typedef std::function<void(const Message&)> CriticalErrorHandler;
+
+    // shows a critical error to the user, installed by the UI host (none headless => only logged)
+    static void setCriticalErrorHandler(const CriticalErrorHandler& handler);
+
     static void reportCriticalError(const Message& msg);
     static bool hasCriticalError();
     static Message criticalError();
@@ -146,13 +153,11 @@ private:
     static void addToTaskLog(const Message& msg);
     static bool compileBugReport(const Message& msg);
 
-    static bool showMessage(const Message& msg);
-    static bool showAbortMessage(const Message& msg);
-
-    static boost::mutex critical_error_mutex_;
-    static Message      critical_error_msg_;
-    static bool         critical_error_msg_set_;
-    static LogStore*    log_store_;
+    static boost::mutex         critical_error_mutex_;
+    static Message              critical_error_msg_;
+    static bool                 critical_error_msg_set_;
+    static CriticalErrorHandler critical_error_handler_; // guarded by critical_error_mutex_
+    static LogStore*            log_store_;
 };
 
 } // namespace msghandler

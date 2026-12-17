@@ -38,7 +38,6 @@
 class DBInterface;
 class DBContentManager;
 class SimpleConfig;
-class IMainWindow;
 class IViewProvider;
 class LicenseManager;
 class ConfigJSON;
@@ -46,7 +45,6 @@ class ConfigurationManager;
 class ProjectionManager;
 class RTCommandManager;
 class IDBVariableResolver;
-class QWidget;
 
 namespace context
 {
@@ -69,6 +67,7 @@ signals:
     void databaseOpenedSignal();
     void databaseAboutToCloseSignal(); // last chance to stop reads in other threads
     void databaseClosedSignal();
+    void dbFileListChangedSignal(); // the list of recent database files changed
 
     // relayed from AppState, for the libraries above core
     // emitted right before appModeSwitchSignal, for steps that must run before all its slots
@@ -108,15 +107,17 @@ public:
 
     Managers& managers() { return managers_; }
 
-    void setMainWindow(IMainWindow* main_window);
     void setShutdownSequence(const std::function<void()>& sequence);
 
-    bool openDBFile(const std::string& filename);
-    bool createNewDBFile(const std::string& filename);
-    bool createInMemDBFile(const std::string& future_filename = "");
-    bool createNewDBFileFromMemory();
-    bool exportDBFile(const std::string& filename);
-    bool closeDB();
+    // the UI shows failures, commands put them into their result
+    Result openDBFile(const std::string& filename);
+    Result createNewDBFile(const std::string& filename);
+    Result createInMemDBFile(const std::string& future_filename = "");
+    Result createNewDBFileFromMemory();
+    Result exportDBFile(const std::string& filename);
+    Result closeDB();
+
+    Result liveStop(); // switches to offline, then writes an in-memory database to its file
 
     bool dbOpened();
     bool dbInMem() const;
@@ -150,17 +151,13 @@ public:
     AppState& appState() override { return app_state_; }
     const AppState& appState() const { return app_state_; }
 
-    IMainWindow& mainWindow();
-
-    // View lookup facades - allow rtcommand helpers to navigate the view
-    // tree without depending on the view layer (answered by IViewProvider)
-    QWidget* viewContainerWidget(const std::string& name) override;
-    QWidget* latestViewContainerWidget() override;
-    QWidget* latestViewWidget() override;
-
     // runtime command host
     std::pair<rtcommand::FindObjectErrCode, Configurable*> findConfigurable(const std::string& path) override;
     bool viewsBusy() override;
+
+    // widget roots of the runtime command object paths, installed by the UI host (not owned, nullptr headless)
+    rtcommand::IUIObjectResolver* uiObjectResolver() override { return ui_object_resolver_; }
+    void setUIObjectResolver(rtcommand::IUIObjectResolver* resolver) { ui_object_resolver_ = resolver; }
 
     std::vector<std::string> dbFileList() const;
     void clearDBFileList();
@@ -188,14 +185,14 @@ protected:
 
     Managers managers_; // owned by the composition root
 
+    rtcommand::IUIObjectResolver* ui_object_resolver_ = nullptr; // installed by the UI host, not owned
+
     LogStore log_store_;
 
     std::unique_ptr<ConfigJSON> config_json_;
 
     std::string inmem_future_filename_;
     nlohmann::json db_file_list_;
-
-    IMainWindow* main_window_ = nullptr; // owned by the composition root
 
     std::function<void()> shutdown_sequence_; // ordered shutdown of all managers
 

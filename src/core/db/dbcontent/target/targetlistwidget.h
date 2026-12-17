@@ -28,6 +28,7 @@
 
 class DBContentManager;
 class FilterField;
+class IEvalUIProvider;
 
 class QTableView;
 class QSortFilterProxyModel;
@@ -81,7 +82,9 @@ public slots:
     void loadingDoneSlot();
 
 public:
-    TargetListWidget(TargetModel& model, DBContentManager& dbcont_manager);
+    TargetListWidget(TargetModel& model,
+                     DBContentManager& dbcont_manager,
+                     IEvalUIProvider& eval_ui);
     virtual ~TargetListWidget() {};
 
     //ToolBoxWidget
@@ -98,12 +101,21 @@ public:
     void resizeColumnsToContents();
     void clearFilter();
 
-    void createTargetEvalMenu(QMenu& menu, 
-                              const std::set<unsigned int>& utns,
-                              bool check_utns = false);
-    void createTargetEvalMenu(QMenu& menu, 
-                              const Target& target,
-                              const std::string& req_name);
+    // "Target Usage" menus, also for other UIs (e.g. the evaluation report): need no widget instance
+    static void createTargetEvalMenu(QMenu& menu,
+                                     TargetModel& model,
+                                     DBContentManager& dbcont_man,
+                                     IEvalUIProvider& eval_ui,
+                                     QWidget* dialog_parent,
+                                     const std::set<unsigned int>& utns,
+                                     bool check_utns = false);
+    static void createTargetEvalMenu(QMenu& menu,
+                                     TargetModel& model,
+                                     DBContentManager& dbcont_man,
+                                     IEvalUIProvider& eval_ui,
+                                     QWidget* dialog_parent,
+                                     const Target& target,
+                                     const std::string& req_name);
 protected:
     void showMainColumns(bool show);
     void showEvalColumns(bool show);
@@ -113,22 +125,49 @@ protected:
     void showADSBColumns(bool show);
 
     void clearSelectedTargetsComments(const std::set<unsigned int>& utns);
-    void evalUseSelectedTargets(const std::set<unsigned int>& utns);
-    void evalDisableSelectedTargets(const std::set<unsigned int>& utns);
-    void evalClearTargetsExcludeTimeWindows(const std::set<unsigned int>& utns);
-    void evalClearTargetsExcludeRequirements(const std::set<unsigned int>& utns);
-    void evalExcludeTimeWindowsTarget(const std::set<unsigned int>& utns,
-                                      const Utils::TimeWindowCollection* exclude_windows = nullptr);
-    void evalExcludeRequirementsTarget(const std::set<unsigned int>& utns,
-                                       const std::set<std::string>* exclude_requirements = nullptr);
 
-    void evalExcludeTimeWindowTarget(const Target& target);
-    void evalExcludeRequirementTarget(const Target& target,
-                                      const std::string& req_name);
-    void evalExcludeAllRequirementsTarget(const Target& target);
+    // actions of the "Target Usage" menus, the table follows the model's change signals
+    static void evalUseSelectedTargets(TargetModel& model,
+                                       const std::set<unsigned int>& utns);
+    static void evalDisableSelectedTargets(TargetModel& model,
+                                           const std::set<unsigned int>& utns);
+    static void evalClearTargetsExcludeTimeWindows(TargetModel& model,
+                                                   const std::set<unsigned int>& utns);
+    static void evalClearTargetsExcludeRequirements(TargetModel& model,
+                                                    const std::set<unsigned int>& utns);
+    static void evalExcludeTimeWindowsTarget(TargetModel& model,
+                                             DBContentManager& dbcont_man,
+                                             IEvalUIProvider& eval_ui,
+                                             QWidget* dialog_parent,
+                                             const std::set<unsigned int>& utns,
+                                             const Utils::TimeWindowCollection* exclude_windows = nullptr);
+    static void evalExcludeRequirementsTarget(TargetModel& model,
+                                              DBContentManager& dbcont_man,
+                                              IEvalUIProvider& eval_ui,
+                                              QWidget* dialog_parent,
+                                              const std::set<unsigned int>& utns,
+                                              const std::set<std::string>* exclude_requirements = nullptr);
+
+    static void evalExcludeTimeWindowTarget(TargetModel& model,
+                                            DBContentManager& dbcont_man,
+                                            IEvalUIProvider& eval_ui,
+                                            QWidget* dialog_parent,
+                                            const Target& target);
+    static void evalExcludeRequirementTarget(TargetModel& model,
+                                             DBContentManager& dbcont_man,
+                                             IEvalUIProvider& eval_ui,
+                                             QWidget* dialog_parent,
+                                             const Target& target,
+                                             const std::string& req_name);
+    static void evalExcludeAllRequirementsTarget(TargetModel& model,
+                                                 DBContentManager& dbcont_man,
+                                                 IEvalUIProvider& eval_ui,
+                                                 QWidget* dialog_parent,
+                                                 const Target& target);
 
     TargetModel& model_;
     DBContentManager& dbcont_manager_;
+    IEvalUIProvider& eval_ui_;
 
     QTableView* table_view_{nullptr};
     QSortFilterProxyModel* proxy_model_{nullptr};

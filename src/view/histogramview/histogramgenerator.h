@@ -166,7 +166,7 @@ public:
 
     void update();
     bool refill();
-    bool select(unsigned int bin0, unsigned int bin1);
+    bool select(unsigned int bin0, unsigned int bin1, bool add_to_selection);
     bool zoom(unsigned int bin0, unsigned int bin1);
 
     void print() const;
@@ -186,7 +186,7 @@ protected:
     virtual bool refill_impl() = 0;
 
     //(optional) implements selection if the given bin range in the data
-    virtual bool select_impl(unsigned int bin0, unsigned int bin1);
+    virtual bool select_impl(unsigned int bin0, unsigned int bin1, bool add_to_selection);
 
     //(optional) implements zoom to a given bin range
     virtual bool zoom_impl(unsigned int bin0, unsigned int bin1);

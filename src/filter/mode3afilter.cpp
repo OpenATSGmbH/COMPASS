@@ -141,8 +141,7 @@ DBFilterWidget* Mode3AFilter::createWidget()
 
 void Mode3AFilter::reset()
 {
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 void Mode3AFilter::saveViewPointConditions (nlohmann::json& filters)
@@ -168,8 +167,7 @@ void Mode3AFilter::loadViewPointConditions (const nlohmann::json& filters)
 
     updateValuesFromStr(values_str_);
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 std::string Mode3AFilter::valuesString() const

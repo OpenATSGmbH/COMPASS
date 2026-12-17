@@ -345,8 +345,7 @@ void SectorsFilter::reset()
  */
 void SectorsFilter::updateWidget()
 {
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 /**

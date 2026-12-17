@@ -28,6 +28,7 @@ class DBContentManager;
 class FilterManager;
 class TaskManager;
 class ViewManager;
+class ViewDeckManager;
 class EvaluationManager;
 class LicenseManager;
 class JobManager;
@@ -37,6 +38,7 @@ class RTCommandManager;
 class IDBVariableResolver;
 class SensorStatusTracker;
 class MainWindow;
+class WidgetAppUI;
 
 namespace context
 {
@@ -53,6 +55,8 @@ namespace rtcommand
  * - creates and owns COMPASS, all managers and the main window
  * - hands the managers to COMPASS and wires them to COMPASS and to each other
  * - runs the ordered shutdown sequence (triggered via COMPASS::shutdown())
+ * - registers the runtime commands of the app level and of the executable
+ * - quits the application and saves the configuration at the end (unless disabled)
  * - keeps the hooks set by the executable (AppHooks)
  */
 class CompassRoot
@@ -77,12 +81,24 @@ public:
 
     SensorStatusTracker& sensorStatusTracker();
 
+    // the views (UI part of the view system), set by the main window, nullptr headless and after the shutdown
+    ViewDeckManager* viewDeckManager() const { return view_deck_manager_; }
+    void setViewDeckManager(ViewDeckManager& view_deck_manager); // installs it as the view UI (once)
+
+    // end of the application
+    void quit();
+    void shutdownApplication();
+    void disableConfigurationSaving();
+
 private:
     void registerManagerCreators();
     void startManagers();
     void connectManagers();
     void shutdown();
     void destroyManagers();
+
+    void liveStopRequested();
+    void quitWhenNoModalDialog(int retries);
 
     AppHooks app_hooks_;
 
@@ -106,5 +122,11 @@ private:
     std::unique_ptr<context::DBContextManager>  context_manager_;
     std::unique_ptr<SensorStatusTracker>        sensor_status_tracker_; // sensor status of the trackers (live)
 
-    MainWindow* main_window_ = nullptr;
+    MainWindow*                  main_window_       = nullptr;
+    ViewDeckManager*             view_deck_manager_ = nullptr; // owned by the main window
+    std::unique_ptr<WidgetAppUI> app_ui_;                      // user interface of the main window, installed in AppState
+
+    bool save_configuration_ = true;  // configuration saved by shutdownApplication()
+    bool quit_requested_     = false; // quit() called, later quit requests are ignored
+    bool shutdown_started_   = false; // shutdownApplication() entered, it runs only once
 };

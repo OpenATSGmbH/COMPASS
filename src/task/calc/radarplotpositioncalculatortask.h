@@ -20,12 +20,12 @@
 #include "configurable.h"
 #include "task.h"
 #include "dbcontent/variable/variableset.h"
-#include "radarplotpositioncalculatortaskdialog.h"
 
 #include <QObject>
 
 #include "boost/date_time/posix_time/posix_time.hpp"
 
+#include <functional>
 #include <memory>
 #include <set>
 
@@ -42,7 +42,8 @@ namespace dbContent {
 class Variable;
 }
 
-class QMessageBox;
+class ProgressScope;
+class BusyScope;
 
 class RadarPlotPositionCalculatorTask : public Task, public Configurable
 {
@@ -61,10 +62,14 @@ public:
 
     bool isCalculating();
 
-    void showDialog();
-
     virtual bool canRun() override;
     virtual void run() override;
+
+    // decision of the UI host whether to insert despite transformation errors (asked only with user interaction)
+    typedef std::function<bool(unsigned int transformation_errors,
+                               size_t num_projected)> InsertDecision;
+
+    void setInsertDecision(const InsertDecision& decision) { insert_decision_ = decision; }
 
 protected:
     DBContentManager& dbcontent_man_;
@@ -78,7 +83,10 @@ protected:
     std::map<std::string, std::shared_ptr<Buffer>> data_;
     std::set<std::string> dbcontent_done_;
 
-    QMessageBox* msg_box_{nullptr};
+    std::unique_ptr<ProgressScope> status_; // status display of the current phase (loading, writing)
+    std::unique_ptr<BusyScope>     busy_;   // wait cursor of the run
+
+    InsertDecision insert_decision_; // not set = insert the correctly projected data
 
     dbContent::VariableSet getReadSetFor(const std::string& dbcontent_name);
 };

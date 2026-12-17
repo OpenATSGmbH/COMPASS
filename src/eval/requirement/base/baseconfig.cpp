@@ -28,9 +28,6 @@
 #include "report/section.h"
 #include "report/sectioncontenttable.h"
 
-#include <QFormLayout>
-#include <QLineEdit>
-
 using namespace std;
 
 namespace EvaluationRequirement

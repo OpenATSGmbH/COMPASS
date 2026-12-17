@@ -82,8 +82,7 @@ public:
 
     virtual std::string resourceExtension() const override;
 
-    virtual void addContentUI(QVBoxLayout* layout,
-                              bool force_ui_reset) override;
+    virtual QWidget* createWidget() override;
 
     /// open_view_deck: a collapsed View Deck opens to show the figure (View button)
     bool view (bool load_blocking = false, bool open_view_deck = false) const;

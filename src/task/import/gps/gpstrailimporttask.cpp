@@ -17,12 +17,11 @@
 
 #include "gpstrailimporttask.h"
 #include "logmodel.h"
-#include "gpstrailimporttaskdialog.h"
-#include "dialogs.h"
 #include "dbinterface.h"
 #include "stringconv.h"
 #include "taskmanager.h"
 #include "asynctask.h"
+#include "appuitask.h"
 #include "files.h"
 #include "dbcontent/dbcontentmanager.h"
 #include "dbcontent/dbcontentdataengine.h"
@@ -39,8 +38,6 @@
 #include <fstream>
 #include <iomanip>
 #include <nmeaparse/nmea.h>
-
-#include <QMessageBox>
 
 const float tod_24h = 24 * 60 * 60;
 
@@ -114,25 +111,6 @@ GPSTrailImportTask::GPSTrailImportTask(nlohmann::json& config, TaskManager* pare
 /**
 */
 GPSTrailImportTask::~GPSTrailImportTask() = default;
-
-/**
-*/
-GPSTrailImportTaskDialog* GPSTrailImportTask::dialog()
-{
-    if (!dialog_)
-    {
-        dialog_.reset(new GPSTrailImportTaskDialog(*this));
-
-        connect(dialog_.get(), &GPSTrailImportTaskDialog::importSignal,
-                this, &GPSTrailImportTask::dialogImportSlot);
-
-        connect(dialog_.get(), &GPSTrailImportTaskDialog::cancelSignal,
-                this, &GPSTrailImportTask::dialogCancelSlot);
-    }
-
-    traced_assert(dialog_);
-    return dialog_.get();
-}
 
 /**
 */
@@ -452,7 +430,7 @@ void GPSTrailImportTask::parseCurrentFile ()
     AsyncFuncTask task([this](const AsyncTaskState& state, AsyncTaskProgressWrapper& progress)
                        { return parseCurrentFileImpl(state, progress); },
                        "Import GPS Trail NMEA", "Parsing NMEA file", false);
-    task.runAsyncDialog(true, nullptr);
+    app_ui::runTask(manager().appState(), task);
 }
 
 /**
@@ -979,38 +957,8 @@ void GPSTrailImportTask::insertDoneSlot()
     //    COMPASS::instance().interface().databaseContentChanged();
     //    object.updateToDatabaseContent();
 
-    QMessageBox msg_box(Dialogs::statusDialogParent()); // centered over the main window
-
-    msg_box.setWindowTitle("Import GPS Trail");
-    msg_box.setText("Import of "+QString::number(gps_fixes_.size())+" GPS fixes done.");
-    msg_box.setStandardButtons(QMessageBox::Ok);
-    // do not steal os focus from other applications when popping up
-    msg_box.setAttribute(Qt::WA_ShowWithoutActivating, true);
-
-    if (allow_user_interactions_)
-        msg_box.exec();
-
+    // the UI confirms the import (MainWindow::gpsTrailImportDoneSlot)
     emit doneSignal();
-}
-
-/**
-*/
-void GPSTrailImportTask::dialogImportSlot()
-{
-    traced_assert(canRun());
-
-    traced_assert(dialog_);
-    dialog_->hide();
-
-    run();
-}
-
-/**
-*/
-void GPSTrailImportTask::dialogCancelSlot()
-{
-    traced_assert(dialog_);
-    dialog_->hide();
 }
 
 /**

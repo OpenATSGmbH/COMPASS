@@ -45,8 +45,6 @@ class EvaluationManager;
 class DBContentManager;
 class SectorLayer;
 
-class QAction;
-
 /**
  */
 class EvaluationTargetData
@@ -219,8 +217,6 @@ public:
 
     static std::string enabledInterestFactorsString(const InterestMap& interest_factors,
                                                     const InterestEnabledFunc& interest_enabled_func);
-    static QAction* interestFactorAction(const Evaluation::RequirementSumResultID& id, 
-                                         double interest_factor);
 
     static double interest_thres_req_high_, interest_thres_req_mid_;
     static double interest_thres_sum_high_, interest_thres_sum_mid_;

@@ -17,7 +17,7 @@
 
 #include "viewmodel.h"
 #include "viewasyncprocessor.h"
-#include "viewlayertreemodel.h"
+#include "iviewlayerpanel.h"
 #include "viewlayersnapshot.h"
 #include "appstate.h"
 #include "color_provider.h"
@@ -260,9 +260,8 @@ void ViewModel::clearData()
 
     // no reload follows => the data rows go (forgotten, see readme F7), before the payloads are released;
     // a reload keeps them stale until its data arrives
-    auto* layer_model = layerTreeModel();
-    if (layer_model && !layer_model->dataReloading())
-        layer_model->clearDataSubtree();
+    if (layer_panel_)
+        layer_panel_->dataCleared();
 
     data_                   = {};
     data_fulfills_read_set_ = true;
@@ -382,8 +381,8 @@ void ViewModel::clearSelection()
  */
 void ViewModel::beginDataReload()
 {
-    if (auto* layer_model = layerTreeModel())
-        layer_model->beginDataReload();
+    if (layer_panel_)
+        layer_panel_->dataReloadStarted();
 }
 
 /**
@@ -394,13 +393,8 @@ void ViewModel::endDataReload()
     if (item_provider_)
         item_provider_->finishPendingRefresh();
 
-    auto* layer_model = layerTreeModel();
-    if (!layer_model || !layer_model->dataReloading())
-        return;
-
-    logwrn << "data rows not updated by the reload, removing them";
-
-    layer_model->clearDataSubtree();
+    if (layer_panel_)
+        layer_panel_->dataReloadFinished();
 }
 
 /**
@@ -408,8 +402,8 @@ void ViewModel::endDataReload()
  */
 void ViewModel::setLayerDataComplete(bool complete)
 {
-    if (auto* layer_model = layerTreeModel())
-        layer_model->setDataComplete(complete);
+    if (layer_panel_)
+        layer_panel_->setDataComplete(complete);
 }
 
 /**
@@ -417,39 +411,27 @@ void ViewModel::setLayerDataComplete(bool complete)
 void ViewModel::databaseClosed()
 {
     //hidden-layer and item memory is per database session - forget it on close
-    if (auto* layer_model = layerTreeModel())
-        layer_model->state().clear();
+    if (layer_panel_)
+        layer_panel_->sessionClosed();
 
     if (item_provider_)
         item_provider_->clearItemStates();
 }
 
 /**
- * Notice: the first rebuild runs here, the model may come from a rebuilt config widget.
+ * Notice: the first rebuild runs here, the panel may come from a rebuilt config widget.
  */
-void ViewModel::attachLayerPanel(ViewLayerTreeModel* layer_model)
+void ViewModel::attachLayerPanel(IViewLayerPanel* panel)
 {
-    traced_assert(layer_model);
+    traced_assert(panel);
 
     // e.g. a rebuilt config widget attaches again
-    for (const auto& connection : layer_connections_)
-        disconnect(connection);
-    layer_connections_.clear();
+    disconnect(color_mode_connection_);
 
-    layer_model_ = layer_model;
+    layer_panel_ = panel;
 
-    auto visibilityChanged = [ this ] ()
-    {
-        if (!updating_layer_tree_)
-            layerVisibilityChanged();
-    };
-
-    layer_connections_.push_back(connect(layer_model_, &LayerTreeModel::hiddenChangedSignal, this, visibilityChanged));
-    layer_connections_.push_back(connect(&app_state_, &AppState::colorModeChangedSignal,
-                                         this, [ this ] (unsigned int) { colorModeChanged(); }));
-
-    // the panel belongs to the config widget, which can go before the model
-    layer_connections_.push_back(connect(layer_model_, &QObject::destroyed, this, [ this ] () { layer_model_ = nullptr; }));
+    color_mode_connection_ = connect(&app_state_, &AppState::colorModeChangedSignal,
+                                     this, [ this ] (unsigned int) { colorModeChanged(); });
 
     rebuildLayerTree();
 
@@ -457,29 +439,38 @@ void ViewModel::attachLayerPanel(ViewLayerTreeModel* layer_model)
 }
 
 /**
+ * Notice: the panel belongs to the UI (e.g. the config widget), which can go before the model.
+ */
+void ViewModel::detachLayerPanel(IViewLayerPanel* panel)
+{
+    if (!panel || panel != layer_panel_)
+        return;
+
+    disconnect(color_mode_connection_);
+
+    layer_panel_ = nullptr;
+}
+
+/**
+ */
+void ViewModel::layerPanelHiddenChanged(IViewLayerPanel* panel)
+{
+    if (!panel || panel != layer_panel_ || updating_layer_tree_)
+        return;
+
+    layerVisibilityChanged();
+}
+
+/**
  */
 void ViewModel::updateLayerTree(LayerSnapshots layers, bool content_final)
 {
-    if (layer_model_)
+    if (layer_panel_)
     {
-        std::vector<DBContentRootItem::LeafEntry>    entries;
-        std::vector<DBContentRootItem::TopLeafEntry> top_leaves;
-        entries.reserve(layers.size());
-
-        for (const auto& layer : layers)
-        {
-            const auto& id = layer->id();
-
-            if (layer->isTopLeaf())
-                top_leaves.push_back({ id.dbcontent, layer.get() });
-            else
-                entries.push_back({ id.ds_type, id.ds_name, id.line, id.dbcontent, layer.get() });
-        }
-
         // hidden signals of the update itself (e.g. configured states of new leaves) => no visibility hook
         QScopedValueRollback<bool> updating(updating_layer_tree_, true);
 
-        layer_model_->updateDataSubtree(entries, top_leaves, content_final);
+        layer_panel_->updateLayers(layers, content_final);
     }
 
     // the leaves point at the new snapshots now
@@ -539,15 +530,19 @@ ViewModel::LayerSnapshots ViewModel::snapshotsFromAggregates(const LayerAggregat
  */
 void ViewModel::snapshotHiddenLayerIds()
 {
-    hidden_layer_ids_ = layer_model_ ? layer_model_->state().hiddenIds() : std::set<std::string>{};
+    hidden_layer_ids_ = layerPanelHiddenIds();
 }
 
 /**
  */
 bool ViewModel::hiddenLayerIdsChanged() const
 {
-    const std::set<std::string> empty;
-    const auto& current = layer_model_ ? layer_model_->state().hiddenIds() : empty;
+    return layerPanelHiddenIds() != hidden_layer_ids_;
+}
 
-    return current != hidden_layer_ids_;
+/**
+ */
+std::set<std::string> ViewModel::layerPanelHiddenIds() const
+{
+    return layer_panel_ ? layer_panel_->hiddenIds() : std::set<std::string>{};
 }

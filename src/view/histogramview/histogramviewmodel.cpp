@@ -468,7 +468,7 @@ std::shared_ptr<const HistogramDisplayData> HistogramViewModel::displayDataFromG
 
 /**
  */
-void HistogramViewModel::selectBins(unsigned int first, unsigned int last)
+void HistogramViewModel::selectBins(unsigned int first, unsigned int last, bool add_to_selection)
 {
     loginf << "first " << first << " last " << last;
 
@@ -476,7 +476,7 @@ void HistogramViewModel::selectBins(unsigned int first, unsigned int last)
     if (!histogram_generator_)
         return;
 
-    histogram_generator_->select(first, last);
+    histogram_generator_->select(first, last, add_to_selection);
 
     //note: triggers a view update, otherwise a manual update would be needed
     emit selectionChangedSignal();

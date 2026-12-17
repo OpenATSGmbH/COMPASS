@@ -202,8 +202,8 @@ Both current consumers are edge-based, so this is harmless: `MainWindow` only st
 while paused — and the RT view-point wait can't fire while live is running. A consumer that
 counted pairs or treated `done` as "the session ended" would be wrong.
 
-Each bookend also drives the **views** (`view->loadingStarted()` / `loadingDone()`), so the same
-nesting applies there. One consequence: exiting live **from paused** runs every view's
+Each bookend also drives the **views** through the installed view UI (`IViewUI::loadingStarted()` /
+`loadingDone()`, see *Distribution*), so the same nesting applies there. One consequence: exiting live **from paused** runs every view's
 `loadingDone_impl()` a second time — once for the paused load, once for `endLiveSession()` — over
 unchanged data. Redundant work, not a wrong state.
 
@@ -211,9 +211,11 @@ unchanged data. Redundant work, not a wrong state.
 tiny ones now does its heavy per-load work on a worker thread (offline and paused only - live
 stays synchronous, see [readme_blocked_events.md](../../../readme_blocked_events.md)):
 geographic geometry builds, table row indexes, histogram scan and generator, scatter/grid stash.
-`loadingDoneSlot` still runs its per-view loop at DB finish, but the tail (`finishLoadingDone`:
-dialog close + `loadingDoneSignal`) waits until no view reports `hasPendingProcessing()` anymore
-(`View::processingFinishedSignal` -> `viewProcessingFinishedSlot`). The RT wait and the UI tests
+`loadingDoneSlot` still dispatches `loadingDone()` to the views at DB finish, but the tail
+(`finishLoadingDone`: dialog close + `loadingDoneSignal`) waits until no view reports
+`hasPendingProcessing()` anymore (`View::processingFinishedSignal` -> `ViewDeckManager` ->
+`ViewManager::viewProcessingFinished(was_pending)`; `viewRemoved()` re-evaluates the edge when a
+waited-on view is closed). The RT wait and the UI tests
 therefore see done only after everything is committed, and the modal dialog keeps the user out of
 a half-updated display - its view-phase progress advances per **finished** view, not per
 dispatched one. A new load drops a still-deferred done of the superseded load
@@ -225,7 +227,7 @@ The shared machinery is `ViewAsyncProcessor` plus the deferral in `ViewDataWidge
 handles the deferral, the invalidation on a new load and the completion signal. Two hazards it
 encodes, both hit in practice: results of a superseded generation are discarded rather than
 committed, and `QProgressDialog::setValue` pumps the event loop, so a commit can re-enter the
-load lifecycle - see the guards in `LoadController::advanceViewPhase`.
+load lifecycle - see the guards in `LoadProgressDisplay::loadProgressChangedSlot`.
 
 Commits are **drained one per zero-timer firing**, not run directly from the queued worker
 completion. Several views' completions arrive as posted events, and Qt dispatches a
@@ -248,8 +250,13 @@ need it.
 ## LoadController — the offline load UX
 
 `ViewManager` owns a **`LoadController`** ([loadcontroller.h](../../view/loadcontroller.h))
-that holds the modal `QProgressDialog`, the wait cursor, and the two-phase progress (load
-0..50% / view 50..100%). ViewManager drives it at its dispatch points:
+that holds the wait cursor (a `BusyScope`) and the two-phase progress (load 0..50% / view
+50..100%) as data (`progressValue()`, `progressText()`), announced by its load progress
+signals (started / changed / done) and view processing signals. The dialogs showing them
+live in **`LoadProgressDisplay`** ([loadprogressdisplay.h](../../view/loadprogressdisplay.h)),
+created once by `MainWindow`; its Cancel calls `LoadController::cancelLoad()`. Without a UI
+(headless) nobody listens and loads run without any display. ViewManager drives the
+controller at its dispatch points:
 
 - `begin(op)` — from `loadingStartedSlot` (i.e. off the op's `startedSignal`, **after** the
   engine's safety-net wait). Idempotent: it `end()`s any prior cycle first, so a
@@ -259,9 +266,13 @@ that holds the modal `QProgressDialog`, the wait cursor, and the two-phase progr
   (`opDataChangedSlot`, connected in `begin`/disconnected in `end`) — *not* off ViewManager's
   re-entrancy-deferrable `sourceDataChangedSlot`. A deferred arrival re-running the advance
   used to yank the bar back to 50%.
-- `beginViewPhase(n)` / `advanceViewPhase()` — in `loadingDoneSlot`'s per-view loop.
-- `end(drain = true)` — closes the dialog + restores the cursor; `drain` pumps first (only the
-  normal completion path does). The controller also **ends itself** off the op's `finishedSignal`
+- `beginViewPhase(n)` / `advanceViewPhase()` — in `loadingDoneSlot`: `n` is the view UI's
+  `numViews()`, the view UI calls back `view_done(pending)` after each view's `loadingDone()`
+  (advance if not pending), a pending view advances from `viewProcessingFinished(true)`.
+- `end(drain = true)` — ends the progress display (the dialog closes) + restores the cursor;
+  `drain` makes the display pump first (only the normal completion path does). A load starting
+  inside that pump ends the old dialog itself and keeps its own dialog and cursor: the outer end
+  closes only the dialog and restores only the cursor of its own cycle. The controller also **ends itself** off the op's `finishedSignal`
   when the op is no longer `currentSource()` — an abandoned load (a resume swapping the feed in
   over a paused load) is disconnected from ViewManager and would otherwise strand the dialog.
   Called from `loadingDoneSlot`
@@ -274,18 +285,19 @@ that holds the modal `QProgressDialog`, the wait cursor, and the two-phase progr
   scope level and the pump still running inside `setValue` delivers it before `setValue`
   returns, which then touches the freed progress bar (crashed in `QProgressBar::maximum`,
   2026-08-17 and 2026-08-31). Such a dialog is parked in `stale_dialogs_` and deleted by
-  `deleteStaleDialogs()` at the `setValue` call sites, right after `setValue` has returned
-  (`in_set_value_` in [loadcontroller.h](../../view/loadcontroller.h) documents the guard).
+  `deleteStaleDialogs()` at the `setValue` call site, right after `setValue` has returned
+  (`in_set_value_` in [loadprogressdisplay.h](../../view/loadprogressdisplay.h) documents the
+  guard; the done signal reaches the display synchronously, so the guard sees the same stack).
 
 Two dialog details, both flicker/black-frame related:
 
-- **Deferred show (700 ms).** The load dialog no longer shows immediately: `begin()` sets
-  `setMinimumDuration(700)` and arms it with `setValue(0)`, so Qt's own force-show timer
+- **Deferred show (700 ms).** The load dialog no longer shows immediately: the display sets
+  `setMinimumDuration(700)` on the load started signal and arms it with `setValue(0)`, so Qt's own force-show timer
   displays it only once 700 ms elapsed - a load finishing faster never flashes a dialog.
   This works because the load dialog is value driven; the indeterminate busy dialog (below)
   never arms that timer and needs an explicit deferred `show()` instead.
 - **Synchronous paint on show.** With the deferred shows, the first paint event can starve
-  behind long queued work and the window maps black for a second. A `LoadController`
+  behind long queued work and the window maps black for a second. A `LoadProgressDisplay`
   event filter catches `QEvent::Show` on both dialogs and calls `repaint()` - the
   single-widget synchronous paint, deliberately NOT a `processEvents()` (see the threshold
   pumping section on why pumping inside the load lifecycle is suspect).
@@ -331,8 +343,8 @@ during loads:
 3. **A modal busy dialog covers user interaction.** `LoadController::beginViewProcessing()` /
    `endViewProcessing()`: view processing starting OUTSIDE a load cycle (reported through
    `ViewAsyncProcessor::startedSignal` -> `View::processingStartedSignal` ->
-   `ViewManager::viewProcessingStartedSlot`) shows an application-modal, cancel-less
-   "Updating views..." dialog; the last commit closes it. Modality is the point - the user
+   `ViewManager::viewProcessingStarted()`, connected by `ViewDeckManager`) is announced to `LoadProgressDisplay`, which shows
+   an application-modal, cancel-less "Updating views..." dialog; the last commit closes it. Modality is the point - the user
    cannot mutate view config or close a view while workers read state. The dialog is shown by
    an explicit deferred `show()` (700 ms single-shot): an indeterminate `QProgressDialog`
    never arms its `minimumDuration` timer (only `setValue` does), so auto-show would never
@@ -368,13 +380,20 @@ accessor, and emits **one** change signal:
 |---|---|---|
 | `dataChangedSignal(names, reset, last)` | `vector<string>`, `bool`, `bool` | Buffers/indices for `names` changed. `reset` → drop state for contents NOT in `names` (full replacement). `last` → final event of a batch; listeners run finalize work. The index is rebuilt **lazily** on first `index()`/`accessor()` access, so a slot sees it coherent with the buffers as of that access. |
 
-**`ViewManager` is the sole subscriber** (`sourceDataChangedSlot`). Per registered view it
-drives, in one guarded turn, the single callback `View::updateFromSource(source, names, reset,
-last)` (the old dual `loadedData`/`updateData` path is gone — step 8). In live running only views
-with `View::followsLiveData()` (the geographic view) get the ticks; the others are cleared once on
-live entry (`clearData()`, `ViewManager::appModeSwitchSlot`), disabled, and filled again by the next
-offline or paused display load - they would otherwise keep data that the ticks change in place
-(e.g. the table view's row indices). The base
+**`ViewManager` is the sole subscriber** (`sourceDataChangedSlot`). It reaches the views only
+through the **view UI** installed by `MainWindow` (`IViewUI`, [iviewui.h](../../view/iviewui.h),
+implemented by `ViewDeckManager`, which holds the view registry - the views register through
+their container); headless none is installed and every view call is skipped (0 views, empty read
+set, no pending processing), while the data part (current source, selection, counts, bookends)
+runs as in the GUI. Each `IViewUI` call covers all views, synchronously and in the order
+`ViewManager` makes it. Per view, in one guarded turn, the single callback is
+`View::updateFromSource(source, names, reset, last)` (the old dual `loadedData`/`updateData` path
+is gone — step 8; the view UI logs the time per view). In live running only views with
+`View::followsLiveData()` (the geographic view) get the ticks (`live_running` of
+`IViewUI::updateFromSource`); the others are cleared once on live entry (`IViewUI::appModeSwitch()`
+from `ViewManager::appModeSwitchSlot`), disabled, and filled again by the next offline or paused
+display load - they would otherwise keep data that the ticks change in place (e.g. the table
+view's row indices). The base
 `ViewDataWidget::updateFromSource` mirrors `data_ = source.buffers()` (so the existing
 `viewData()`/redraw/selection machinery is undisturbed), feeds the borrowed
 `DBContentItemProvider` if the view has one, and calls the view's `updateFromSource_impl`:
@@ -414,17 +433,18 @@ loaded counts (`dbContextManager().setLoadedCounts`), and — on `last` — `dat
 ### Re-entrancy guard + threshold event-pumping
 
 `loadingStartedSlot` / `sourceDataChangedSlot` / `loadingDoneSlot` share a single
-`processing_data_` flag (`QScopedValueRollback` for the per-view loop). If any is invoked while
+`processing_data_` flag (`QScopedValueRollback` for the view dispatch). If any is invoked while
 the flag is set, it re-posts itself via `Qt::QueuedConnection` and returns — preserving the
 `started → changed* → done` ordering under event-loop pumping.
 
 `loadingDoneSlot` is the one place a load can take long enough for the window manager to flag
-the app unresponsive. After each `view->loadingDone()` it calls `processEvents(ExcludeUserInput
+the app unresponsive. After each view's `loadingDone()` (in the `view_done` callback of the view
+UI) it calls `processEvents(ExcludeUserInput
 | ExcludeSocketNotifiers)` — but only **after the loop has run longer than `pump_threshold_ms`
 (3 s)**. Pumping unconditionally lets queued RT commands (posted from the asio runner thread,
 which bypass `QSocketNotifier`) interleave with view dispatch and break UI-test signal
 injection; the threshold keeps short loads (typical UI tests) below the pump line entirely.
-The `LoadController` progress helpers use `dialog_->repaint()` (a synchronous widget paint),
+`LoadProgressDisplay` uses `dialog_->repaint()` (a synchronous widget paint),
 **not** `processEvents()`, for the same reason. Treat unconditional `processEvents()` inside the
 load lifecycle as suspect; prefer `repaint()` on the specific widget.
 

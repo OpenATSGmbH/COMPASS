@@ -69,6 +69,8 @@ public:
 
     std::string currentReportName() const;
 
+    ResultReport::ReportWidget& reportWidget() { return *report_widget_; }
+
 protected:
     bool eventFilter(QObject* obj, QEvent* event) override;
     QString reportTablesToolTip(const std::string& name) const;

@@ -19,6 +19,7 @@
 
 #include "report/treemodel.h"
 #include "report/reportdocumentlayout.h"
+#include "taskdefs.h"
 #include "json.hpp"
 
 #include <boost/optional.hpp>
@@ -38,6 +39,7 @@ namespace ResultReport
 
 class Section;
 class ReportDocumentView;
+class IResultMenuProvider;
 
 class ReportWidget : public QWidget
 {
@@ -68,6 +70,9 @@ public:
     void clear();
     void releaseDocument();
 
+    // result specific entries of the table menus, registered by the UI host before a report is shown (not owned)
+    void setMenuProvider(task::TaskResultType type, IResultMenuProvider* menu_provider);
+
     void expand();
 
     void selectID(const std::string& id,
@@ -83,6 +88,7 @@ public:
 
     static const std::string FieldConfigScrollPosV;
     static const std::string FieldConfigScrollPosH;
+    static const std::string FieldConfigViewState;
 
 protected:
     /**
@@ -134,6 +140,7 @@ protected:
 
     std::shared_ptr<Report> report_;
     QMetaObject::Connection report_clear_connection_;
+    QMetaObject::Connection report_contents_connection_;
     bool                    document_outdated_ = false;
 };
 

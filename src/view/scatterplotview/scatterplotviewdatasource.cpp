@@ -20,8 +20,6 @@
 #include "scatterplotview.h"
 #include "viewabledataconfig.h"
 
-#include <QMessageBox>
-
 //#include "configuration.h"
 //#include "configurationmanager.h"
 #include "dbcontent/dbcontent.h"

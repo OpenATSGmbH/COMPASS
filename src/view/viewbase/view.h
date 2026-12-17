@@ -38,6 +38,7 @@
 #include <boost/optional/optional.hpp>
 
 class ViewContainer;
+class ViewDeckManager;
 class ViewWidget;
 class QQWidget;
 class Workflow;
@@ -115,6 +116,7 @@ public:
 
     const std::string& getName() const;
     ViewManager& viewManager() const { return view_manager_; }
+    ViewDeckManager& deckManager() const; // UI part: view registry, presets, lookups
 
     /// @brief Returns the view's central widget
     QWidget* getCentralWidget() { return central_widget_; }
@@ -130,7 +132,6 @@ public:
 
     virtual dbContent::VariableSet getSet(const std::string& dbcontent_name) = 0;
 
-    void viewShutdown(const std::string& err);
     void emitSelectionChange();
 
     AppMode appMode() const { return app_mode_; }

@@ -30,7 +30,6 @@
 
 class Buffer;
 class ViewableDataConfig;
-class QWidget;
 
 /**
  * The view functions that code below the view layer uses (injected via setManagers(...), e.g.
@@ -58,9 +57,4 @@ public:
     virtual boost::posix_time::time_duration maxLatency() const = 0;
 
     virtual const std::map<std::string, std::shared_ptr<Buffer>>& currentBuffers() const = 0;
-
-    // view widget lookup, used by the rtcommand helpers to navigate the view tree
-    virtual QWidget* viewContainerWidget(const std::string& name) = 0;
-    virtual QWidget* latestViewContainerWidget() = 0;
-    virtual QWidget* latestViewWidget() = 0;
 };

@@ -24,8 +24,6 @@
 #include "logger.h"
 #include "timeofdayfilterwidget.h"
 
-#include <QVBoxLayout>
-
 #include <boost/algorithm/string.hpp>
 #include <boost/regex.hpp>
 
@@ -59,7 +57,6 @@ DBFilter::~DBFilter()
 {
     logdbg << "instance_name " << instanceName();
 
-    widget_ = nullptr;
     conditions_.clear();
 }
 
@@ -72,8 +69,7 @@ void DBFilter::setActive(bool active)
 
     active_ = active;
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 bool DBFilter::getActive() { return active_ && !disabled_; }
@@ -92,8 +88,7 @@ void DBFilter::setName(const std::string& name)
 
     name_ = name;
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 void DBFilter::conditionLogic(const std::string& logic)
@@ -230,16 +225,7 @@ GenerateResult DBFilter::generateSubConfigurable_impl(nlohmann::json& child_json
 
         unusable_ = unusable_ | !condition->usable();
 
-        if (widget_)
-        {
-            if (unusable_)  // bit of a hack. think about order of generation.
-            {
-                widget_->collapse();
-                widget_->setDisabled(true);
-            }
-            else
-                widget_->updateChildWidget();
-        }
+        notifyChanged(Change::Conditions);
     }
     else
         return GenerateResult::Unknown;
@@ -283,22 +269,14 @@ void DBFilter::deleteCondition(DBFilterCondition* condition)
     conditions_.erase(it);
 }
 
-DBFilterWidget* DBFilter::widget()
+/**
+ * Reports a change to the widget of the filter, if one exists (it connects to FilterManager::filterChangedSignal).
+ * Notice: a filter without a manager (unit tests) has no widget.
+ */
+void DBFilter::notifyChanged(Change change)
 {
-    if (!widget_)
-    {
-        widget_.reset(createWidget());
-
-        //a filter marked unusable before its widget existed
-        if (unusable_)
-        {
-            widget_->collapse();
-            widget_->setDisabled(true);
-        }
-    }
-
-    traced_assert(widget_);
-    return widget_.get();
+    if (filter_manager_)
+        filter_manager_->filterChanged(*this, change);
 }
 
 void DBFilter::saveViewPointConditions (nlohmann::json& filters)
@@ -351,20 +329,7 @@ void DBFilter::setUnusable(bool unusable)
 
     unusable_ = unusable;
 
-    if (!widget_)
-        return;
-
-    if (unusable_)
-    {
-        widget_->collapse();
-        widget_->setDisabled(true);
-    }
-    else
-    {
-        widget_->setDisabled(disabled_);
-        widget_->expand();
-        widget_->update();
-    }
+    notifyChanged(Change::Usability);
 }
 
 void DBFilter::updateToAppMode (AppMode app_mode)
@@ -374,10 +339,7 @@ void DBFilter::updateToAppMode (AppMode app_mode)
     else
         disabled_ = false;
 
-    widget_->setDisabled(disabled_ || unusable_);
-
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::AppMode);
 }
 
 bool DBFilter::activeInLiveMode()

@@ -38,8 +38,8 @@ class DBContentDataSet;
 class DBContentItemProvider;
 class DBContentManager;
 class AppState;
-class ViewLayerTreeModel;
 class ViewLayerSnapshot;
+class IViewLayerPanel;
 class ViewAsyncProcessor;
 struct PlotMetadata;
 
@@ -88,14 +88,14 @@ public:
                                std::string* error = nullptr) = 0;
     virtual void clearAnnotation() = 0;
 
-    /// The layer panel model of the view (owned by the config widget's panel): its data rows follow the
-    /// model's layer snapshots (updateLayerTree()), visibility and color mode changes reach the hooks.
-    void attachLayerPanel(ViewLayerTreeModel* layer_model);
-    ViewLayerTreeModel* layerPanelModel() const { return layer_model_; }
-
-    /// The layer tree model of the per database session state, the data rows and the reload handling.
-    /// Default: the attached layer panel model.
-    virtual ViewLayerTreeModel* layerTreeModel() const { return layer_model_; }
+    /// The layer panel, attached by the UI (ViewLayerPanelAdapter), NOT owned: its data rows follow the layer
+    /// snapshots (updateLayerTree()), visibility (layerPanelHiddenChanged()) and color mode changes reach the hooks.
+    /// Attaching rebuilds the layers and emits layerPanelAttachedSignal(). Detaching is ignored unless the panel
+    /// is the attached one (a rebuilt config widget attaches its new panel first).
+    void attachLayerPanel(IViewLayerPanel* panel);
+    void detachLayerPanel(IViewLayerPanel* panel);
+    /// the hidden state of the panel changed => visibility hook (attached panel only, not for the own tree update)
+    void layerPanelHiddenChanged(IViewLayerPanel* panel);
 
     // Optional item provider, NOT owned. Its owner must call setItemProvider(nullptr) before it destroys it.
     // The model drives its input from the current source (updateFromSource()) and resets it on clearData().
@@ -198,10 +198,10 @@ protected:
     /// the global color mode changed, default: rebuildLayerTree()
     virtual void colorModeChanged() { rebuildLayerTree(); }
 
-    bool hasLayerPanel() const { return layer_model_ != nullptr; }
+    bool hasLayerPanel() const { return layer_panel_ != nullptr; }
 
-    /// the snapshots become current, the layer tree's data rows are updated in place (if attached),
-    /// the previous snapshots are released afterwards; content_final, see ViewLayerTreeModel::updateDataSubtree()
+    /// the snapshots become current, the layer panel's data rows are updated in place (if attached),
+    /// the previous snapshots are released afterwards; content_final, see IViewLayerPanel::updateLayers()
     /// Notice: main thread only
     void updateLayerTree(LayerSnapshots layers, bool content_final = false);
     /// updates the data rows from the current snapshots again
@@ -217,12 +217,14 @@ protected:
     /// snapshots of aggregated layers, colors resolved for the current color mode
     LayerSnapshots snapshotsFromAggregates(const LayerAggregates& aggregates) const;
 
-    /// main thread: snapshot of the layer panel's hidden ids (state().hiddenIds()) for processing
+    /// main thread: snapshot of the layer panel's hidden ids for processing
     /// which may run on a worker - workers read hiddenLayerIds(), never the model
     void snapshotHiddenLayerIds();
     const std::set<std::string>& hiddenLayerIds() const { return hidden_layer_ids_; }
     /// the hidden ids of the layer panel differ from the snapshot
     bool hiddenLayerIdsChanged() const;
+    /// main thread: the current hidden ids of the layer panel, empty without a panel
+    std::set<std::string> layerPanelHiddenIds() const;
 
 private:
     void setLayerDataComplete(bool complete);
@@ -237,8 +239,9 @@ private:
     DBContentItemProvider*  item_provider_ = nullptr;   // optional, NOT owned (see setItemProvider)
     QMetaObject::Connection provider_reset_connection_; // reset => reload of the layer tree's data rows
 
-    ViewLayerTreeModel* layer_model_         = nullptr; // attached layer panel model, NOT owned
-    std::vector<QMetaObject::Connection> layer_connections_; // of the attached layer panel
+    IViewLayerPanel*        layer_panel_ = nullptr; // attached layer panel, NOT owned
+    QMetaObject::Connection color_mode_connection_; // while a layer panel is attached
+
     LayerSnapshots      layer_snapshots_;               // the data rows' payloads
     bool                updating_layer_tree_ = false;   // hidden signals of the own tree update => no hook
     LayerAggregates     layer_agg_cache_;               // see layerAggregates()

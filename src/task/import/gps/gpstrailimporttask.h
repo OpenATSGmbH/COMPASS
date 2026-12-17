@@ -32,7 +32,6 @@
 #include <memory>
 
 class TaskManager;
-class GPSTrailImportTaskDialog;
 class DBContent;
 class Buffer;
 
@@ -71,8 +70,6 @@ public:
     GPSTrailImportTask(nlohmann::json& config, TaskManager* parent);
     virtual ~GPSTrailImportTask();
 
-    GPSTrailImportTaskDialog* dialog();
-
     bool canImportFile();
 
     virtual bool canRun() override;
@@ -87,6 +84,8 @@ public:
 
     std::string currentText() const;
     std::string currentError() const;
+
+    size_t numImportedFixes() const { return gps_fixes_.size(); } // of the last import
 
     std::string dsName() const;
     void dsName(const std::string& ds_name);
@@ -133,9 +132,6 @@ public:
 public slots:
     void insertDoneSlot();
 
-    void dialogImportSlot();
-    void dialogCancelSlot();
-
 signals:
     void configChanged();
     void fileChanged();
@@ -154,8 +150,6 @@ protected:
     unsigned int           line_id_ = 0;
 
     Settings settings_;
-
-    std::unique_ptr<GPSTrailImportTaskDialog> dialog_;
 
     std::string current_error_;
     std::string current_text_;

@@ -26,6 +26,7 @@
 #include "viewcontainer.h"
 #include "viewdeck.h"
 #include "viewmanager.h"
+#include "viewdeckmanager.h"
 #include "ui_test_common.h"
 
 #include <QMoveEvent>
@@ -44,10 +45,12 @@ using namespace Utils;
 //       view_manager_(*view_manager)
 
 ViewContainerWidget::ViewContainerWidget(nlohmann::json& config,
-                                         ViewManager& view_manager)
+                                         ViewManager& view_manager,
+                                         ViewDeckManager& deck_manager)
     : QWidget(nullptr),
       Configurable(config, &view_manager),
-      view_manager_(view_manager)
+      view_manager_(view_manager),
+      deck_manager_(deck_manager)
 {
     logdbg << "instance " << instanceName();
 
@@ -110,7 +113,7 @@ GenerateResult ViewContainerWidget::generateSubConfigurable_impl(nlohmann::json&
     {
         traced_assert(view_deck_);
         traced_assert(!view_container_);
-        view_container_ = new ViewContainer(child_json, view_manager_, this,
+        view_container_ = new ViewContainer(child_json, view_manager_, deck_manager_, this,
                                             view_deck_, String::getAppendedInt(instanceName()));
         traced_assert(view_container_);
     }
@@ -135,7 +138,7 @@ void ViewContainerWidget::closeEvent(QCloseEvent* event)
 {
     loginf << "instance " << instanceName();
 
-    view_manager_.removeContainerWidget(instanceName());
+    deck_manager_.removeContainerWidget(instanceName());
     QWidget::closeEvent(event);
 }
 

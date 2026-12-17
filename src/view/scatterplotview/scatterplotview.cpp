@@ -31,7 +31,6 @@
 #include "latexvisitor.h"
 #include "viewpointgenerator.h"
 
-#include <QApplication>
 #include <QColor>
 
 using namespace std;

@@ -28,6 +28,9 @@ class QWidget;
 class QuestionDialog
 {
 public:
-    /// Returns true if the user clicked Yes.
-    static bool ask(QWidget* parent, const QString& title, const QString& text);
+    /// Returns true if the user clicked Yes. default_yes makes Yes the default button (Enter).
+    static bool ask(QWidget* parent,
+                    const QString& title,
+                    const QString& text,
+                    bool default_yes = false);
 };

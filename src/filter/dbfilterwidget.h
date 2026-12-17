@@ -18,11 +18,10 @@
 #pragma once
 
 #include "ui_test_testable.h"
+#include "dbfilter.h"
 
 #include <QFrame>
 #include <QMenu>
-
-class DBFilter;
 
 class QWidget;
 class QCheckBox;
@@ -70,6 +69,8 @@ public:
     void collapse();
     void expand();
 
+    void filterChanged(DBFilter::Change change); // follows a change of the filter
+
     int columnWidth(int layout_column) const;
     void setFixedColumnWidth(int layout_column, int width);
     void setMaximumColumnWidth(int layout_column, int width);
@@ -77,6 +78,7 @@ public:
 
 protected:
     //void createMenu();
+    virtual void conditionChanged() {} // a condition's value changed (typed or set by the filter)
     void deleteChildrenFromLayout();
     void addNameValuePair(const std::string& label, QWidget* widget, int row = -1, int col = 0);
     void addNameValuePair(const std::string& label, const std::string& label2, int row = -1, int col = 0);

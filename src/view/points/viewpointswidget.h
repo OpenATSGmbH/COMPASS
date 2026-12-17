@@ -18,10 +18,12 @@
 #pragma once
 
 #include "toolboxwidget.h"
+#include "compass_view_export.h"
 
 #include "json_fwd.hpp"
 
 class ViewManager;
+class ViewDeckManager;
 class ViewPointsTableModel;
 class ViewPoint;
 
@@ -31,14 +33,14 @@ class ViewPointsFilterProxyModel;
 
 /**
  */
-class ViewPointsWidget : public ToolBoxWidget
+class COMPASS_VIEW_API ViewPointsWidget : public ToolBoxWidget
 {
     Q_OBJECT
 
-public slots:
-    void databaseOpenedSlot();
-    void databaseClosedSlot();
+signals:
+    void importRequestedSignal(); // "Import" clicked: the UI host runs the view points import
 
+public slots:
     void exportSlot();
     void exportPDFSlot();
     void deleteAllSlot();
@@ -59,7 +61,7 @@ public slots:
     void statusesChangedSlot(QStringList statuses);
 
 public:
-    ViewPointsWidget(ViewManager& view_manager);
+    ViewPointsWidget(ViewManager& view_manager, ViewDeckManager& deck_manager);
     virtual ~ViewPointsWidget();
 
     //ToolBoxWidget
@@ -73,17 +75,11 @@ public:
     void loadingStarted() override final;
     void loadingDone() override final;
 
-    void loadViewPoints();
-    void clearViewPoints();
-    void addViewPoints(const std::vector <nlohmann::json>& viewpoints);
-
     void resizeColumnsToContents();
 
     //    void selectNextOpen();
 //    void openCurrentSelectNext();
 //    void closeCurrentSelectNext();
-
-    ViewPointsTableModel* tableModel() const;
 
     // filter columns
     QStringList columns() const;
@@ -116,15 +112,13 @@ public:
 
     void updateFilteredStatuses ();
 
-    std::vector<unsigned int> viewPoints(); // all
-    std::vector<unsigned int> viewedViewPoints(); // only viewed
-
 private:
-    ViewManager& view_manager_;
+    ViewManager&     view_manager_;
+    ViewDeckManager& deck_manager_; // the report generator of the PDF export
 
     QTableView* table_view_{nullptr};
-    ViewPointsFilterProxyModel* proxy_model_{nullptr};
-    ViewPointsTableModel* table_model_{nullptr};
+    ViewPointsFilterProxyModel* proxy_model_{nullptr}; // owned by the view manager
+    ViewPointsTableModel* table_model_{nullptr};       // owned by the view manager
 
     QPushButton* import_button_{nullptr};
     QPushButton* delete_all_button_{nullptr};

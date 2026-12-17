@@ -16,7 +16,6 @@
  */
 
 #include "rtcommand_runner_stash.h"
-#include "ui_test_find.h"
 #include "rtcommand.h"
 #include "rtcommand_wait_condition.h"
 #include "rtcommand_host.h"

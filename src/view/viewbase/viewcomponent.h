@@ -19,8 +19,6 @@
 
 #include "json_fwd.hpp"
 
-#include <QWidget>
-
 /**
  * Base class for view configuration widgets, which are held in the configuration area of the ViewWidget.
  * Derive and reimplement as needed.

@@ -16,6 +16,7 @@
  */
 
 #include "requirement/mode_c/correct_period.h"
+#include "requirement/mode_c/modeccorrectperiodconfigwidget.h"
 #include "requirement/group.h"
 
 #include "results/mode_c/correct_period.h"
@@ -29,11 +30,6 @@
 #include "logger.h"
 
 #include <cmath>
-
-#include <QLineEdit>
-#include <QCheckBox>
-#include <QDoubleValidator>
-#include <QFormLayout>
 
 using namespace std;
 using namespace Utils;
@@ -281,85 +277,6 @@ void ModeCCorrectPeriodConfig::addCustomTableEntries(ResultReport::SectionConten
 std::string ModeCCorrectPeriodConfig::probabilityDescription() const
 {
     return ModeCCorrectPeriod::probabilityNameStatic();
-}
-
-/********************************************************************************************************
- * ModeCCorrectPeriodConfigWidget
- ********************************************************************************************************/
-
-/**
-*/
-ModeCCorrectPeriodConfigWidget::ModeCCorrectPeriodConfigWidget(ModeCCorrectPeriodConfig& cfg)
-:   IntervalBaseConfigWidget(cfg)
-{
-    distance_value_edit_ = new QLineEdit(QString::number(config().maxDistanceFt()));
-    distance_value_edit_->setValidator(new QDoubleValidator(0.0, 10000.0, 2, this));
-    connect(distance_value_edit_, &QLineEdit::textEdited,
-            this, &ModeCCorrectPeriodConfigWidget::distanceChanged);
-
-    form_layout_->addRow("Maximum Offset [ft]", distance_value_edit_);
-
-    level_flight_only_box_ = new QCheckBox();
-    level_flight_only_box_->setChecked(config().levelFlightOnly());
-    level_flight_only_box_->setToolTip("Use only reference updates in level flight (absolute reference ROCD at most the maximum level ROCD)");
-    connect(level_flight_only_box_, &QCheckBox::toggled,
-            this, &ModeCCorrectPeriodConfigWidget::levelFlightOnlyChanged);
-
-    form_layout_->addRow("Level Flight Only", level_flight_only_box_);
-
-    max_level_rocd_edit_ = new QLineEdit(QString::number(config().maxLevelROCDFtpm()));
-    max_level_rocd_edit_->setValidator(new QDoubleValidator(0.0, 10000.0, 2, this));
-    max_level_rocd_edit_->setToolTip("Maximum absolute reference ROCD of level flight");
-    max_level_rocd_edit_->setEnabled(config().levelFlightOnly());
-    connect(max_level_rocd_edit_, &QLineEdit::textEdited,
-            this, &ModeCCorrectPeriodConfigWidget::maxLevelROCDChanged);
-
-    form_layout_->addRow("Maximum Level ROCD [ft/min]", max_level_rocd_edit_);
-
-    prob_edit_->setToolTip(QString::fromStdString(ModeCCorrectPeriod::probabilityNameStatic()));
-}
-
-/**
-*/
-ModeCCorrectPeriodConfig& ModeCCorrectPeriodConfigWidget::config()
-{
-    return static_cast<ModeCCorrectPeriodConfig&>(config_);
-}
-
-/**
-*/
-void ModeCCorrectPeriodConfigWidget::distanceChanged(const QString& value)
-{
-    loginf << "value " << value.toStdString();
-
-    bool ok;
-    float val = value.toFloat(&ok);
-
-    if (ok)
-        config().maxDistanceFt(val);
-    else
-        loginf << "invalid value";
-}
-
-/**
-*/
-void ModeCCorrectPeriodConfigWidget::levelFlightOnlyChanged(bool checked)
-{
-    config().levelFlightOnly(checked);
-    max_level_rocd_edit_->setEnabled(checked);
-}
-
-/**
-*/
-void ModeCCorrectPeriodConfigWidget::maxLevelROCDChanged(const QString& value)
-{
-    bool ok;
-    float val = value.toFloat(&ok);
-
-    if (ok)
-        config().maxLevelROCDFtpm(val);
-    else
-        loginf << "invalid value " << value.toStdString();
 }
 
 } // namespace EvaluationRequirement

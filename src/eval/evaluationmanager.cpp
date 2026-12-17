@@ -16,19 +16,13 @@
  */
 
 #include "evaluationmanager.h"
-#include "dialogs.h"
 #include "evaluationstandard.h"
-#include "evaluationdialog.h"
 #include "requirement/group.h"
 #include "requirement/base/baseconfig.h"
 #include "evaluation_commands.h"
 #include "rtcommand_registry.h"
 #include "evaluationsettings.h"
 #include "evaluationtargetfilter.h"
-#include "evaluationtargetfilterdialog.h"
-#include "evaluationtimestampconditionsdialog.h"
-#include "evaluationtargetexcludedtimewindowsdialog.h"
-#include "evaluationtargetexcludedrequirementsdialog.h"
 #include "evaluationtaskresult.h"
 
 #include "sectorlayer.h"
@@ -42,6 +36,7 @@
 #include "dbcontent/variable/variable.h"
 
 #include "appstate.h"
+#include "appui.h"
 #include "dbinterface.h"
 #include "db_context_manager.h"
 #include "projectionmanager.h"
@@ -68,10 +63,8 @@
 
 #include "json.hpp"
 
-#include <QApplication>
 #include <QCoreApplication>
 #include <QThread>
-#include <QMessageBox>
 
 #include <memory>
 #include <fstream>
@@ -284,38 +277,17 @@ Result EvaluationManager::canEvaluate() const
 
 /**
  */
-Result EvaluationManager::evaluate(bool show_dialog,
-                                   const std::string& custom_result_name)
+Result EvaluationManager::evaluate(const std::string& custom_result_name)
 {
-    loginf << "show_dialog " << show_dialog;
+    loginf << "custom_result_name '" << custom_result_name << "'";
 
     traced_assert(initialized_);
     traced_assert(calculator_);
 
     calculator_->resetCustomReportName();
 
-    //show config dialog?
-    std::string report_name;
-    if (show_dialog)
-    {
-        EvaluationDialog dlg(*calculator_, QApplication::activeWindow());
-
-        if (!custom_result_name.empty())
-            dlg.setReportName(custom_result_name);
-
-        auto ret = dlg.exec();
-
-        if (ret == QDialog::Rejected)
-            return Result::succeeded();
-
-        //obtain suitable report name from dialog
-        report_name = dlg.reportName();
-    }
-    else
-    {
-        //obtain suitable report name from calculator
-        report_name = custom_result_name.empty() ? calculator_->suggestReportName() : custom_result_name;
-    }
+    //obtain suitable report name from calculator if none given
+    std::string report_name = custom_result_name.empty() ? calculator_->suggestReportName() : custom_result_name;
 
     //create clone of current calculator
     auto res = calculator_->clone();
@@ -334,13 +306,7 @@ Result EvaluationManager::evaluate(bool show_dialog,
     auto eval_res = calculator_local->evaluate();
 
     if (!eval_res.ok())
-    {
-        //interaction mode => show error immediately
-        if (show_dialog)
-            QMessageBox::critical(QApplication::activeWindow(), "Evaluation Failed", QString::fromStdString(eval_res.error()));
-
         return eval_res;
-    }
 
     traced_assert(calculator_local->evaluated());
 
@@ -710,15 +676,15 @@ void EvaluationManager::loadData(const EvaluationCalculator& calculator)
     // Modal wait dialog around the blocking load below. The load pumps events (op->wait) and,
     // being an issuer-private batch load, raises no progress dialog of its own - without a
     // modal the user could drive the UI into another evaluation or load meanwhile.
-    QMessageBox msg_box(Dialogs::statusDialogParent());
-    msg_box.setWindowTitle("Evaluation");
-    msg_box.setText("Loading data ...");
-    msg_box.setStandardButtons(QMessageBox::NoButton);
-    msg_box.setWindowModality(Qt::ApplicationModal);
-    // do not steal os focus from other applications when popping up
-    msg_box.setAttribute(Qt::WA_ShowWithoutActivating, true);
-    msg_box.show();
-    QCoreApplication::processEvents(); // paint before the load busies the main thread
+    ProgressSettings wait_settings;
+    wait_settings.style = ProgressSettings::Style::WaitBox;
+    wait_settings.title = "Evaluation";
+    wait_settings.text  = "Loading data ...";
+
+    ProgressScope wait_box(app_state_, wait_settings);
+
+    if (wait_box.hasUI())
+        QCoreApplication::processEvents(); // paint before the load busies the main thread
 
     DBContentManager& dbcontent_man = dbcontent_man_;
 
@@ -1024,59 +990,5 @@ std::set<std::string> EvaluationManager::currentRequirementNames() const
 void EvaluationManager::applyTargetFilter(dbContent::TargetCache& target_data)
 {
     targetFilter().setUse(target_data);
-}
-
-/**
- */
-void EvaluationManager::editTargetFilter(dbContent::TargetModel& model, QWidget* parent)
-{
-    EvaluationTargetFilterDialog dialog (targetFilter(), model, parent);
-    dialog.exec();
-}
-
-/**
- * Edits the global timestamp conditions and saves them if something changed.
- */
-bool EvaluationManager::editTimestampConditions(QWidget* parent)
-{
-    EvaluationTimestampConditionsDialog dialog (*this, parent);
-    dialog.exec();
-
-    if (!dialog.somethingChangedFlag())
-        return false;
-
-    saveTimeConstraints();
-
-    return true;
-}
-
-/**
- */
-bool EvaluationManager::editExcludedTimeWindows(const std::string& utns,
-                                                Utils::TimeWindowCollection& time_windows,
-                                                QWidget* parent)
-{
-    EvaluationTargetExcludedTimeWindowsDialog dialog(dbcontent_man_, utns, time_windows, parent);
-
-    return dialog.exec() != QDialog::Rejected;
-}
-
-/**
- */
-bool EvaluationManager::editExcludedRequirements(const std::string& utns,
-                                                 std::set<std::string>& selected_requirements,
-                                                 const std::set<std::string>& all_requirements,
-                                                 std::string& comment,
-                                                 QWidget* parent)
-{
-    EvaluationTargetExcludedRequirementsDialog dialog(utns, selected_requirements, all_requirements, comment, parent);
-
-    if (dialog.exec() == QDialog::Rejected)
-        return false;
-
-    selected_requirements = dialog.selectedRequirements();
-    comment               = dialog.comment();
-
-    return true;
 }
 

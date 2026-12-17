@@ -89,7 +89,7 @@ bool RTCommandEvaluate::run_impl()
         return false;
     }
 
-    auto res = eval_man.evaluate(false, result_name_);
+    auto res = eval_man.evaluate(result_name_);
 
     if (!res.ok())
     {

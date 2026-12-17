@@ -32,6 +32,7 @@
 #include "global.h"
 
 #include "viewmanager.h"
+#include "viewdeckmanager.h"
 #include "viewpointgenerator.h"
 #include "geotiff.h"
 #include "colormap_defs.h"
@@ -247,15 +248,22 @@ void GridViewConfigWidget::attachExportMenu()
     //attach export menu
     QMenu* menu = new QMenu(export_button_);
 
-    // only if a view accepting geo images exists (checked once, when the menu is created)
-    if (!view_->viewManager().viewsOfType<GeoImageSink>().empty())
+    // entries built on each show: a view accepting geo images may be opened or closed after this widget
+    auto buildEntries = [ this, menu ] ()
     {
-        auto export_geoview_action = menu->addAction("Export to GeographicView");
-        connect(export_geoview_action, &QAction::triggered, this, &GridViewConfigWidget::exportToGeographicView);
-    }
+        menu->clear();
 
-    auto export_geotiff_action = menu->addAction("Export to GeoTIFF");
-    connect(export_geotiff_action, &QAction::triggered, this, &GridViewConfigWidget::exportToGeoTiff);
+        if (!view_->deckManager().viewsOfType<GeoImageSink>().empty())
+        {
+            auto export_geoview_action = menu->addAction("Export to GeographicView");
+            connect(export_geoview_action, &QAction::triggered, this, &GridViewConfigWidget::exportToGeographicView);
+        }
+
+        auto export_geotiff_action = menu->addAction("Export to GeoTIFF");
+        connect(export_geotiff_action, &QAction::triggered, this, &GridViewConfigWidget::exportToGeoTiff);
+    };
+
+    connect(menu, &QMenu::aboutToShow, this, buildEntries);
 
     export_button_->setMenu(menu);
 }
@@ -574,10 +582,10 @@ namespace
     */
     boost::optional<ExportGeoViewConfig> getExportGeoViewConfig(QWidget* parent,
                                                                 const std::string& default_name,
-                                                                ViewManager& view_manager)
+                                                                const ViewDeckManager& deck_manager)
     {
         // views accepting geo images (e.g. GeographicView)
-        auto geo_views = view_manager.viewsOfType<GeoImageSink>();
+        auto geo_views = deck_manager.viewsOfType<GeoImageSink>();
 
         QDialog dlg(parent);
         dlg.setWindowTitle("Export to GeographicView");
@@ -589,6 +597,8 @@ namespace
         layout->addLayout(flayout);
 
         auto view_sel = new QComboBox;
+        UI_TEST_OBJ_NAME(view_sel, "view");
+
         for (auto v : geo_views)
         {
             auto view = dynamic_cast<const View*>(v);
@@ -602,6 +612,7 @@ namespace
         flayout->addRow("View:", view_sel);
 
         auto txt_edit = new QLineEdit;
+        UI_TEST_OBJ_NAME(txt_edit, "grid_name");
         txt_edit->setText(QString::fromStdString(default_name));
 
         flayout->addRow("Grid Name:", txt_edit);
@@ -669,7 +680,7 @@ void GridViewConfigWidget::exportToGeographicView()
 
     std::string name = exportName();
 
-    auto export_config = getExportGeoViewConfig(this, name, view_->viewManager());
+    auto export_config = getExportGeoViewConfig(this, name, view_->deckManager());
     if (!export_config.has_value())
         return;
 

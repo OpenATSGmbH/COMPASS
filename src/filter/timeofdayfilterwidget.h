@@ -37,6 +37,9 @@ public:
 
     virtual void update() override;
 
+protected:
+    void conditionChanged() override final;
+
 private:
     void shiftWindow(int minutes);
     void updateButtons();

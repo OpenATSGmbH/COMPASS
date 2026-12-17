@@ -32,8 +32,6 @@
 #include "requirement/base/baseconfig.h"
 #include "data/evaluationtargetdata.h"
 
-#include <QTreeView>
-
 using namespace std;
 
 EvaluationCalculator* EvaluationStandard::parentConfigurable() const

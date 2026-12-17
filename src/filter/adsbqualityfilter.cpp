@@ -224,7 +224,7 @@ void ADSBQualityFilter::reset()
     use_min_sil_v2_ = true;
     min_sil_v2_ = 4;
 
-    widget_->update();
+    notifyChanged(Change::Values);
 }
 
 void ADSBQualityFilter::saveViewPointConditions (nlohmann::json& filters)
@@ -342,8 +342,7 @@ void ADSBQualityFilter::loadViewPointConditions (const nlohmann::json& filters)
     max_sil_v2_ = filter.at("max_sil_v2");
 
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 bool ADSBQualityFilter::useV0() const

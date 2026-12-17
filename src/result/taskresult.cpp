@@ -31,10 +31,9 @@
 #include "logger.h"
 #include "files.h"
 #include "asynctask.h"
+#include "appuitask.h"
 
 #include <boost/filesystem.hpp>
-
-#include <QMenu>
 
 #include <algorithm>
 
@@ -729,7 +728,7 @@ void TaskResult::syncContent()
     };
 
     AsyncFuncTask task(cb, "Updating Report", "Updating report", false);
-    task.runAsyncDialog();
+    app_ui::runTask(taskManager().appState(), task);
 }
 
 /**
@@ -850,35 +849,6 @@ bool TaskResult::loadOnDemandViewable(const ResultReport::SectionContent& conten
         return false;
     
     return viewable.hasCallback();
-}
-
-/**
- */
-bool TaskResult::customContextMenu(QMenu& menu, 
-                                   ResultReport::SectionContentTable* table, 
-                                   unsigned int row)
-{
-    traced_assert(table);
-
-    if (table->isLocked())
-        return false;
-
-    bool ok = customContextMenu_impl(menu, table, row);
-
-    return ok && menu.actions().size() > 0;
-}
-
-/**
- */
-bool TaskResult::customMenu(QMenu& menu,
-                            ResultReport::SectionContent* content)
-{
-    traced_assert(content);
-
-    if (content->isLocked())
-        return false;
-
-    return customMenu_impl(menu, content);
 }
 
 /**

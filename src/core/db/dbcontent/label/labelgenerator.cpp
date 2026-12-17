@@ -24,7 +24,6 @@
 #include "dbcontent/variable/reportvariable.h"
 #include "dbcontent/variable/variableset.h"
 //#include "dbcontent/label/labelgeneratorwidget.h"
-#include "dbcontent/label/labelcontentdialog.h"
 #include "db_context_manager.h"
 #include "logger.h"
 #include "stringconv.h"
@@ -1372,19 +1371,11 @@ void LabelGenerator::labelDirection (unsigned int ds_id, LabelDirection directio
     emit labelOptionsChangedSignal(); // label positions depend on direction
 }
 
-void LabelGenerator::editLabelContents(const std::string& dbcontent_name)
+void LabelGenerator::labelConfig(const nlohmann::json& label_config)
 {
-    // created on demand and modal (no second one can be opened meanwhile), applied on "Done"
-    LabelContentDialog dialog(dbcontent_name, *this);
+    bool changed = config_.label_config_ != label_config;
 
-    if (dialog.exec() != QDialog::Accepted)
-        return;
-
-    auto cfg_new = dialog.labelConfig();
-
-    bool changed = config_.label_config_ != cfg_new;
-
-    config_.label_config_ = cfg_new;
+    config_.label_config_ = label_config;
 
     if (changed)
     {

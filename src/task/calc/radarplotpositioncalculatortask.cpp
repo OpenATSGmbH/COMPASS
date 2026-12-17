@@ -17,7 +17,6 @@
 
 #include "radarplotpositioncalculatortask.h"
 #include "logmodel.h"
-#include "dialogs.h"
 #include "buffer.h"
 #include "dbinterface.h"
 #include "dbcontent/dbcontent.h"
@@ -29,17 +28,13 @@
 #include "logger.h"
 #include "projection.h"
 #include "projectionmanager.h"
-#include "radarplotpositioncalculatortaskdialog.h"
 #include "stringconv.h"
 #include "taskmanager.h"
 #include "viewmanager.h"
 #include "db_context_manager.h"
+#include "appui.h"
 
-#include <QApplication>
 #include <QCoreApplication>
-#include "questiondialog.h"
-
-#include <QMessageBox>
 
 using namespace std;
 using namespace Utils;
@@ -62,17 +57,6 @@ RadarPlotPositionCalculatorTask::~RadarPlotPositionCalculatorTask() {}
 ProjectionManager& RadarPlotPositionCalculatorTask::projectionManager()
 {
     return manager().projectionManager();
-}
-
-void RadarPlotPositionCalculatorTask::showDialog()
-{
-    RadarPlotPositionCalculatorTaskDialog dialog (*this, QApplication::activeWindow());
-
-    if (dialog.exec() == QDialog::Rejected)
-        return;
-
-    traced_assert(canRun());
-    run();
 }
 
 bool RadarPlotPositionCalculatorTask::canRun()
@@ -129,19 +113,17 @@ void RadarPlotPositionCalculatorTask::run()
 
     calculating_ = true;
     done_ = false;
-    QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
+    busy_.reset(new BusyScope(manager().appState()));
 
-    std::string msg = "Loading object data";
-    msg_box_ = new QMessageBox(Dialogs::statusDialogParent());
-    traced_assert(msg_box_);
-    msg_box_->setWindowTitle("Calculating Radar Plot Positions");
-    msg_box_->setText(msg.c_str());
-    msg_box_->setStandardButtons(QMessageBox::NoButton);
-    // do not steal os focus from other applications when popping up
-    msg_box_->setAttribute(Qt::WA_ShowWithoutActivating, true);
-    msg_box_->show();
+    ProgressSettings status_settings;
+    status_settings.style = ProgressSettings::Style::WaitBox;
+    status_settings.title = "Calculating Radar Plot Positions";
+    status_settings.text  = "Loading object data";
 
-    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+    status_.reset(new ProgressScope(manager().appState(), status_settings));
+
+    if (status_->hasUI())
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 
     std::set<std::string> targets;
     for (auto& dbcont_it : dbcontent_man)
@@ -192,23 +174,29 @@ void RadarPlotPositionCalculatorTask::loadingDoneSlot()
     for (auto& buf_it : update_buffers)
         buffers_size += buf_it.second->size();
 
-    traced_assert(msg_box_);
-    delete msg_box_;
+    traced_assert(status_);
+    status_.reset();
 
     manager().logStore().logInfo("Radar Plot Position Calculation")
         << transformation_errors << " transformation errors";
 
     if (transformation_errors)
     {
-        QApplication::restoreOverrideCursor();
+        busy_.reset(); // no wait cursor during the question and the writing
 
-        std::string question =
-                "There were " + std::to_string(transformation_errors) +
-                " skipped coordinates with transformation errors, " +
-                std::to_string(buffers_size) +
-                " coordinates were projected correctly. Do you want to insert the data?";
+        bool insert = true;
 
-        if (!QuestionDialog::ask(nullptr, "Insert Data", question.c_str()))
+        if (insert_decision_ && allowUserInteractions())
+        {
+            insert = insert_decision_(transformation_errors, buffers_size);
+        }
+        else
+        {
+            logwrn << transformation_errors << " coordinates skipped with transformation errors, inserting the "
+                   << buffers_size << " correctly projected ones";
+        }
+
+        if (!insert)
         {
             loginf << "aborted by user because of "
                       "transformation errors";
@@ -221,16 +209,12 @@ void RadarPlotPositionCalculatorTask::loadingDoneSlot()
 
     if (buffers_size)
     {
-        std::string msg;
-        msg_box_ = new QMessageBox(Dialogs::statusDialogParent());
-        traced_assert(msg_box_);
-        msg_box_->setWindowTitle("Calculating Radar Plot Positions");
-        msg = "Writing object data";
-        msg_box_->setText(msg.c_str());
-        msg_box_->setStandardButtons(QMessageBox::NoButton);
-        // do not steal os focus from other applications when popping up
-        msg_box_->setAttribute(Qt::WA_ShowWithoutActivating, true);
-        msg_box_->show();
+        ProgressSettings status_settings;
+        status_settings.style = ProgressSettings::Style::WaitBox;
+        status_settings.title = "Calculating Radar Plot Positions";
+        status_settings.text  = "Writing object data";
+
+        status_.reset(new ProgressScope(manager().appState(), status_settings));
 
         logdbg << "writing size " << buffers_size;
 
@@ -266,10 +250,8 @@ void RadarPlotPositionCalculatorTask::updateDoneSlot(DBContent& db_content)
 
         data_.clear();
 
-        traced_assert(msg_box_);
-        msg_box_->close();
-        delete msg_box_;
-        msg_box_ = nullptr;
+        traced_assert(status_);
+        status_.reset();
 
         stop_time_ = boost::posix_time::microsec_clock::local_time();
         boost::posix_time::time_duration time_diff = stop_time_ - start_time_;
@@ -278,26 +260,13 @@ void RadarPlotPositionCalculatorTask::updateDoneSlot(DBContent& db_content)
 
         done_ = true;
 
-        QApplication::restoreOverrideCursor();
-
-        msg_box_ = new QMessageBox(Dialogs::statusDialogParent());
-        traced_assert(msg_box_);
-        msg_box_->setWindowTitle("Calculating Radar Plot Positions");
-        msg_box_->setText("Writing of object data done.");
-        msg_box_->setStandardButtons(QMessageBox::Ok);
-        // do not steal os focus from other applications when popping up
-        msg_box_->setAttribute(Qt::WA_ShowWithoutActivating, true);
-
-        if (allow_user_interactions_)
-            msg_box_->exec();
-
-        delete msg_box_;
-        msg_box_ = nullptr;
+        busy_.reset();
 
         manager().logStore().logInfo("Radar Plot Position Calculation")
             << "finished after "
             << String::timeStringFromDouble(time_diff.total_milliseconds() / 1000.0, false);
 
+        // the UI confirms the writing (MainWindow::radarPlotPositionsDoneSlot)
         emit doneSignal();
     }
     else

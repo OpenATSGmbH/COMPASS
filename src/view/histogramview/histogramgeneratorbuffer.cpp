@@ -20,8 +20,6 @@
 #include "metavariable.h"
 #include "reportvariable.h"
 
-#include <QApplication>
-
 /**
  */
 HistogramGeneratorBuffer::HistogramGeneratorBuffer(Data* buffer_data, 
@@ -78,7 +76,7 @@ dbContent::Variable* HistogramGeneratorBuffer::currentVariable(const std::string
 
 /**
  */
-bool HistogramGeneratorBuffer::select_impl(unsigned int bin0, unsigned int bin1)
+bool HistogramGeneratorBuffer::select_impl(unsigned int bin0, unsigned int bin1, bool add_to_selection)
 {
     if (!hasData())
         return false;
@@ -91,8 +89,6 @@ bool HistogramGeneratorBuffer::select_impl(unsigned int bin0, unsigned int bin1)
 
     if (select_null)
         bin1 -= 1;
-
-    bool add_to_selection = QApplication::keyboardModifiers() & Qt::ControlModifier;
 
     bool ok = true;
 

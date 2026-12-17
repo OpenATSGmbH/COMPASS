@@ -23,7 +23,6 @@
 #include "evaluationstandardtreeitem.h"
 
 #include <QObject>
-#include <QMenu>
 
 #include <memory>
 

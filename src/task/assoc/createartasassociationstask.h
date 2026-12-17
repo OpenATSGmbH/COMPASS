@@ -21,17 +21,17 @@
 
 #include "configurable.h"
 #include "createartasassociationsjob.h"
-#include "createartasassociationsstatusdialog.h"
 #include "dbcontent/variable/variableset.h"
 #include "task.h"
 
 #include <QObject>
+#include <functional>
 #include <memory>
 
 #include "boost/date_time/posix_time/posix_time.hpp"
 
-class CreateARTASAssociationsTaskDialog;
 class TaskManager;
+class BusyScope;
 
 class DBContent;
 class Buffer;
@@ -56,10 +56,13 @@ public slots:
     void associationStatusSlot(QString status);
     void saveAssociationsQuestionSlot(QString question_str);
 
-    void closeStatusDialogSlot();
-
 signals:
     void dataSourceChanged();
+
+    // status of a run, shown by the UI (associationStatus(), resultStats() once hasStatusCounts())
+    void statusStartedSignal();
+    void statusChangedSignal();
+    void statusDoneSignal();
 
 public:
     enum class Error
@@ -111,8 +114,6 @@ public:
     CreateARTASAssociationsTask(nlohmann::json& config, TaskManager* parent);
     virtual ~CreateARTASAssociationsTask();
 
-    void showDialog();
-
     std::string currentDataSourceName() const;
     void currentDataSourceName(const std::string& currentDataSourceName);
 
@@ -159,7 +160,15 @@ public:
 
     const ResultStats& resultStats() const;
 
+    const std::string& associationStatus() const { return association_status_; }
+    bool hasStatusCounts() const { return status_counts_; } // resultStats() holds the job's counts
+
     Error checkError() const;
+
+    // decision of the UI host whether to save malformed associations (asked only with user interaction)
+    typedef std::function<bool(const std::string& question)> SaveDecision;
+
+    void setSaveDecision(const SaveDecision& decision) { save_decision_ = decision; }
 
 protected:
     Settings settings_;
@@ -168,11 +177,16 @@ protected:
     boost::posix_time::ptime stop_time_;
 
     bool save_associations_{true};
+    bool interactive_run_{false}; // user interactions allowed when the run started, handed to the job
+
+    SaveDecision save_decision_; // not set = save
 
     std::shared_ptr<LoadOperation> load_op_; // isolated batch load, released after harvest
     std::map<std::string, std::shared_ptr<Buffer>> data_;
 
-    std::unique_ptr<CreateARTASAssociationsStatusDialog> status_dialog_{nullptr};
+    std::string                association_status_;          // status text of the run
+    bool                       status_counts_ {false};       // see hasStatusCounts()
+    std::unique_ptr<BusyScope> busy_;                        // wait cursor of the run
 
     bool dbcont_loading_done_{false};
 

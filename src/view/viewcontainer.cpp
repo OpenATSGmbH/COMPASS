@@ -30,6 +30,7 @@
 #include "viewcontainer.h"
 #include "viewdeck.h"
 #include "viewmanager.h"
+#include "viewdeckmanager.h"
 #include "rtcommand_helpers.h"
 #include "viewwidget.h"
 
@@ -55,12 +56,14 @@ using namespace std;
 
 ViewContainer::ViewContainer(nlohmann::json& config,
                              ViewManager& view_manager,
+                             ViewDeckManager& deck_manager,
                              Configurable* parent,
                              ViewDeck* view_deck,
                              int window_cnt)
     : QObject(),
       Configurable(config, parent),
       view_manager_(view_manager),
+      deck_manager_(deck_manager),
       view_deck_(view_deck),
       window_cnt_(window_cnt)
 {
@@ -84,7 +87,7 @@ ViewContainer::~ViewContainer()
 {
     logdbg;
 
-    view_manager_.removeContainer(instanceName());
+    deck_manager_.removeContainer(instanceName());
 
     logdbg << "views list";
     for (auto& view : views_)
@@ -99,8 +102,8 @@ void ViewContainer::addView(const std::string& class_name)
 {
     traced_assert(!disable_add_remove_views_);
 
-    std::string instance_name = view_manager_.newViewInstanceId(class_name);
-    std::string view_name = view_manager_.newViewName(class_name);
+    std::string instance_name = deck_manager_.newViewInstanceId(class_name);
+    std::string view_name = deck_manager_.newViewName(class_name);
     auto& child_json = addNewSubConfiguration(class_name, instance_name);
     child_json[Configuration::ParameterSection]["name"] = view_name;
     createSubConfigurable(child_json);
@@ -210,7 +213,7 @@ void ViewContainer::addNewViewSlot()
         addView(class_name);
     else if (location == "new")
     {
-        ViewContainerWidget* container_widget = view_manager_.addNewContainerWidget();
+        ViewContainerWidget* container_widget = deck_manager_.addNewContainerWidget();
         container_widget->viewContainer().addView(class_name);
     }
     else
@@ -268,7 +271,7 @@ void ViewContainer::showAddViewMenuSlot()
     QMenu menu;
 
     QMenu* here_menu = menu.addMenu("Add Here");
-    for (auto& class_it : view_manager_.viewClassList()) // class name, name
+    for (auto& class_it : deck_manager_.viewClassList()) // class name, name
     {
         QAction* action = here_menu->addAction(class_it.second.c_str());
         action->setProperty("location", "here");
@@ -277,7 +280,7 @@ void ViewContainer::showAddViewMenuSlot()
     }
 
     QMenu* new_menu = menu.addMenu("Add In New Window");
-    for (auto& class_it : view_manager_.viewClassList())
+    for (auto& class_it : deck_manager_.viewClassList())
     {
         QAction* action = new_menu->addAction(class_it.second.c_str());
         action->setProperty("location", "new");

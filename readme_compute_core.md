@@ -2,6 +2,8 @@
 
 *Design document / migration plan. Status: proposed, not started. Revised 2026-11-03: execution order and starting point after the dependency plan and the plugin plan added.*
 
+*2026-12-07: a headless mode of `compass_client` (same binary, no main window, no views) is pursued first, see [readme_headless.md](readme_headless.md). This plan (the library split) stays a possible follow-up.*
+
 ## Context
 
 COMPASS today is a single Qt Widgets desktop application. Everything — DB access, ASTERIX
@@ -508,7 +510,8 @@ New `src/core/ui/` (QtCore/QtGui only), holding pure-virtual interfaces plus nul
 - **`ApplicationUI`** — the `mainWindow()` replacement, exposing only what the 9 call sites
   actually need (raise/activate, obtain a parent for a modal, set busy cursor). Null object in headless.
 - **`ViewHost`** — what `ViewManager::init(QTabWidget*)` needs: create container, add/remove view tab,
-  set current tab. Null object in headless.
+  set current tab. Null object in headless. *Status 2026-12-17:* realized as `IViewUI` /
+  `ViewDeckManager` (`readme_headless.md` U6); headless there is no view UI instead of a null object.
 
 Route `msghandler::MessageHandler` through `UIProvider` — this is the existing seam, it already has
 the `qApp` guard and the `LogStore` sink.
@@ -636,6 +639,12 @@ Also in this phase:
   `SectionContent::addContentUI(QVBoxLayout*, bool)` is a virtual on the report *data model*.
   Remove that virtual; replace with a `ReportContentUIBuilder` visitor living in `compass_task_ui`.
   This is what lets the report model become headless.
+  *Status 2026-12-16 (`readme_headless.md`, U5 parts 4 and 6):* the files are in `src/result/report/`
+  now. `Section` has no UI left: `loadContents()` only loads, `ReportDocumentView` assembles the
+  section widget. The contents have `QWidget* createWidget()` instead of `addContentUI()`, an
+  uncached factory, one widget per content. The headless export creates no widget. Planned
+  instead of the visitor: a content widget factory in the report UI, keyed by content type, which
+  replaces `createWidget()` on the contents.
 
 ### Phase 3 — Cut the `_ui` targets
 
@@ -675,6 +684,12 @@ Notable sub-splits:
   the `ViewPointGen*` model, the presets *model*, and `Grid2DLayerRenderer`. `View`, `ViewWidget`,
   `ViewDataWidget`, `ViewContainer`, and all QtCharts code go to `compass_view_ui`.
   `ViewManager::init(QTabWidget*)` becomes `init(ViewHost&)`.
+  *Status 2026-12-17 (`readme_headless.md` U6):* the split is done by classes, no files moved yet:
+  `ViewManager` is the data part and names no view or widget class; the UI part is `ViewDeckManager`
+  (containers, windows, view registry and lookups, presets, report generator), installed by `MainWindow`
+  as `IViewUI` (`ViewManager::setViewUI()`, which creates the stored containers through it), absent
+  headless. This takes the place of the planned `ViewHost`. The layer panel is decoupled from the view
+  models (`IViewLayerPanel`). Library split and enforcement are still open.
 - **QtCharts is already fully confined to `src/view`** (15 files) — it needs no separate treatment.
 
 Adjust `viewsBusy()` ([rtcommand_runner_stash.cpp:32-61](src/core/rtcommand/rtcommand_runner_stash.cpp#L32-L61))
@@ -728,6 +743,9 @@ i.e. the on-screen geometry.
   `registerCoreCommands(COMPASS&)` in `compass_app_core`; only genuinely UI-bound commands stay in
   `compass_app_ui`. Split `rtcommand_helpers.cpp` object resolution behind a `CommandTargetResolver` —
   headless resolves named `QObject` managers via a registry; the widget-tree walk stays in the UI lib.
+  *Status 2026-12-16 (`readme_headless.md` U10):* done as `rtcommand::IUIObjectResolver`: core resolves
+  the `compass` root (configurables) itself, the widget roots go through the resolver `MainWindow`
+  installs (`WidgetObjectResolver`); the UI test code and the command shell are in `compass_gui`.
 - New **`src/app/headless/main.cpp`** → `compass_headless`: sets `QT_QPA_PLATFORM=offscreen` unless
   already set, constructs a `QGuiApplication`, runs `AppRunner`, `exec()`s. Same CLI options, same
   rtcommand TCP port. **Ship the `libqoffscreen.so` QPA plugin in the AppImage** — verify this

@@ -43,7 +43,6 @@
 #include <Eigen/Core>
 
 #include <QString>
-#include <QAction>
 
 using namespace std;
 using namespace Utils;
@@ -1103,25 +1102,6 @@ unsigned int EvaluationTargetData::fgStyleForInterestFactorSum(double factor)
         return ResultReport::CellStyleTextColorOrange;
     
     return ResultReport::CellStyleTextColorRed;
-}
-
-/**
- */
-QAction* EvaluationTargetData::interestFactorAction(const Evaluation::RequirementSumResultID& id, 
-                                                    double interest_factor)
-{
-    QColor      color = EvaluationTargetData::bgColorForInterestFactorRequirement(interest_factor);
-    std::string name  = EvaluationTargetData::stringForInterestFactor(id, interest_factor);
-
-    QAction* action = new QAction(QString::fromStdString(name));
-
-    QImage img(16, 16, QImage::Format_ARGB32);
-    img.fill(color);
-    QIcon icon = QIcon(QPixmap::fromImage(img));
-
-    action->setIcon(icon);
-
-    return action;
 }
 
 /**

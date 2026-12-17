@@ -35,6 +35,7 @@
 #include "files.h"
 
 #include <QHBoxLayout>
+#include <QVBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QImage>
@@ -96,16 +97,15 @@ std::string SectionContentFigure::resourceExtension() const
 
 /**
  */
-void SectionContentFigure::addContentUI(QVBoxLayout* layout, 
-                                        bool force_ui_reset)
+QWidget* SectionContentFigure::createWidget()
 {
-    traced_assert(layout);
-
     if (isLocked())
-    {
-        layout->addWidget(lockStatePlaceholderWidget());
-        return;
-    }
+        return lockStatePlaceholderWidget();
+
+    //container of label, render widgets and button row, no margins => looks as if placed in the section layout
+    QWidget*     widget = new QWidget;
+    QVBoxLayout* layout = new QVBoxLayout(widget);
+    layout->setContentsMargins(0, 0, 0, 0);
 
     const auto classification = classify();
     const auto& entries       = classification.render_entries;
@@ -137,7 +137,7 @@ void SectionContentFigure::addContentUI(QVBoxLayout* layout,
         fig_layout->addWidget(view_button);
 
         layout->addLayout(fig_layout);
-        return;
+        return widget;
     }
 
     layout->addWidget(label);
@@ -161,6 +161,8 @@ void SectionContentFigure::addContentUI(QVBoxLayout* layout,
     button_layout->addWidget(view_button);
 
     layout->addLayout(button_layout);
+
+    return widget;
 }
 
 /**

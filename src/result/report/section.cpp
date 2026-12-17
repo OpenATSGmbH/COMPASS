@@ -23,11 +23,14 @@
 #include "report/sectioncontentfigure.h"
 #include "report/report.h"
 
-#include "asynctask.h"
-#include "logger.h"
+#include "taskresult.h"
+#include "itaskprovider.h"
 
-#include <QVBoxLayout>
-#include <QApplication>
+#include "asynctask.h"
+#include "appuitask.h"
+#include "logger.h"
+#include "traced_assert.h"
+
 #include <QThread>
 
 #include <algorithm>
@@ -266,37 +269,6 @@ std::string Section::relativeID(const std::string& id) const
 
 /**
 */
-QWidget* Section::getContentWidget(bool preload_ondemand_contents)
-{
-    if (!content_widget_container_)
-    {
-        createContentWidget(preload_ondemand_contents);
-        traced_assert(content_widget_container_);
-    }
-
-    return content_widget_container_.get();
-}
-
-/**
- * Deletes the content widget, the next getContentWidget() creates it again with the same view state
- * (sorting, scroll positions, column groups).
-*/
-void Section::releaseContentWidget()
-{
-    //read before the deletion, the view state lives in the content widgets
-    if (content_widget_container_)
-        view_config_ = jsonConfig();
-
-    content_widget_                  = nullptr;
-    content_widget_container_layout_ = nullptr;
-
-    //deferred, the release may run inside an event handler of one of its child widgets
-    if (content_widget_container_)
-        content_widget_container_.release()->deleteLater();
-}
-
-/**
-*/
 bool Section::allContentLoaded() const
 {
     return std::all_of(content_.begin(), content_.end(), [] (const std::shared_ptr<SectionContent>& c) { return c != nullptr; });
@@ -349,8 +321,7 @@ void Section::updateContents(bool recursive)
         if (c)
             c->clearOnDemandContent();
 
-    //recreate section ui
-    recreateContentUI(true, false);
+    //shown section widgets are built again by the report UI (Report::contentsChangedSignal)
 
     //apply recursively?
     if (recursive)
@@ -841,50 +812,12 @@ size_t Section::numContents(SectionContentType type) const
 }
 
 /**
+ * Loads the contents not loaded yet and returns all contents, for the report view which builds their widgets.
+ * Notice: loading may run a nested event loop (task dialog).
 */
-void Section::createContentWidget(bool preload_ondemand_contents)
+std::vector<std::shared_ptr<SectionContent>> Section::loadContents(bool preload_ondemand_contents)
 {
-    loginf << "creating content widget for section '" << name() << "'";
-
-    traced_assert(!content_widget_container_);
-
-    content_widget_container_.reset(new QWidget());
-
-    content_widget_container_layout_ = new QVBoxLayout;
-    content_widget_container_layout_->setContentsMargins(0, 0, 0, 0);
-
-    content_widget_container_->setLayout(content_widget_container_layout_);
-
-    recreateContentUI(false, preload_ondemand_contents);
-
-    //view state of the previously released content widget
-    if (!view_config_.is_null())
-        configure(view_config_);
-}
-
-/**
-*/
-void Section::recreateContentUI(bool force_ui_reset,
-                                bool preload_ondemand_contents)
-{
-    //container not yet created => return
-    if (!content_widget_container_)
-        return;
-
-    traced_assert(content_widget_container_layout_);
-
-    //destroy old content widget
-    if (content_widget_)
-    {
-        content_widget_container_layout_->removeWidget(content_widget_);
-        delete content_widget_;
-        content_widget_ = nullptr;
-    }
-
-    //create new one
-    content_widget_ = new QWidget;
-
-    QVBoxLayout* layout = new QVBoxLayout();
+    loginf << "loading contents of section '" << name() << "'";
 
     //preload all needed contents as async task with dialog
     if (!allContentLoaded())
@@ -896,7 +829,9 @@ void Section::recreateContentUI(bool force_ui_reset,
         };
 
         AsyncFuncTask task(cb, "Loading", "Loading section contents", false);
-        task.runAsyncDialog();
+
+        traced_assert(report_);
+        app_ui::runTask(report_->result().taskManager().appState(), task);
     }
 
     //preload some on-demand resources if desired
@@ -916,15 +851,13 @@ void Section::recreateContentUI(bool force_ui_reset,
         }
     }
 
-    //add contents to layout
+    std::vector<std::shared_ptr<SectionContent>> contents;
+    contents.reserve(content_.size());
+
     for (size_t i = 0; i < content_.size(); ++i)
-        loadOrGetContent(i, false)->addContentUI(layout, force_ui_reset);
+        contents.push_back(loadOrGetContent(i, false));
 
-    layout->addStretch();  // pin content to the top; empty space goes below
-
-    content_widget_->setLayout(layout);
-
-    content_widget_container_layout_->addWidget(content_widget_);
+    return contents;
 }
 
 namespace 
@@ -943,7 +876,7 @@ namespace
 /**
 */
 std::shared_ptr<SectionContent> Section::retrieveContent(unsigned int id, 
-                                                         bool show_dialog) const
+                                                         bool show_progress) const
 {
     bool in_hidden = false;
 
@@ -957,14 +890,14 @@ std::shared_ptr<SectionContent> Section::retrieveContent(unsigned int id,
     if (!idx.has_value())
         return std::shared_ptr<SectionContent>();
 
-    return loadOrGetContent(idx.value(), in_hidden, show_dialog);
+    return loadOrGetContent(idx.value(), in_hidden, show_progress);
 }
 
 /**
 */
 std::shared_ptr<SectionContent> Section::loadOrGetContent(size_t idx, 
                                                           bool is_hidden_content,
-                                                          bool show_dialog) const
+                                                          bool show_progress) const
 {
     auto& c_ptr = is_hidden_content ? hidden_content_.at(idx) : content_.at(idx);
     auto  id    = is_hidden_content ? hidden_content_ids_.at(idx) : content_ids_.at(idx);
@@ -973,7 +906,7 @@ std::shared_ptr<SectionContent> Section::loadOrGetContent(size_t idx,
         return c_ptr;
 
     Section* s = const_cast<Section*>(this); //@TODO
-    auto c = report_->loadContent(s, id, show_dialog);
+    auto c = report_->loadContent(s, id, show_progress);
     traced_assert(c);
 
     c_ptr = c;

@@ -77,4 +77,37 @@ struct DBContextDiff
     static DBContextDiff compute(const DBContext& a, const DBContext& b);
 };
 
+/**
+ * Resolution of a difference between the active context and the one stored in an opened DB.
+ */
+enum class ContextConflictResolution
+{
+    UseFile,     // keep the configuration, write it to the DB
+    UseDatabase, // take over the DB definition into the configuration
+    Merge        // merge both via the merge editor
+};
+
+/**
+ * Information for resolving a context conflict on DB open.
+ */
+struct ContextConflictInfo
+{
+    std::string context_name;
+    std::string config_modified;            // modification time of the configuration context
+    std::string db_modified;                // modification time of the DB context
+    bool        db_has_sensor_data = false; // a sensor only in the DB has data (lost when keeping the configuration)
+};
+
+/**
+ * Settings of a context merge.
+ */
+struct ContextMergeSettings
+{
+    bool        cancellable   = false;           // cancel allowed, otherwise a merge result is required
+    std::string cancel_tooltip;
+    std::string config_label  = "Configuration"; // name of the first context in the merge
+    std::string db_label      = "Database";      // name of the second context in the merge
+    bool        default_to_db = false;           // modified items default to the second context
+};
+
 } // namespace context

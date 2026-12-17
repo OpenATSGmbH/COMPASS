@@ -284,6 +284,8 @@ void ASTERIXImportProgressDialog::abortSlot()
 
     abort_button_->setEnabled(false);
 
+    emit abortRequestedSignal();
+
     // the import task stops on the next update, the dialog disappears at once,
     // as the previous progress dialog did
     hide();

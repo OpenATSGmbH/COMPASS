@@ -113,7 +113,7 @@ protected:
     dbContent::Variable* currentVariable(const std::string& db_content) const;
     Data* currentData() { return buffer_data_; }
 
-    virtual bool select_impl(unsigned int bin0, unsigned int bin1) override;
+    virtual bool select_impl(unsigned int bin0, unsigned int bin1, bool add_to_selection) override;
 
     virtual bool selectBuffer(const std::string& db_content, 
                               Buffer& buffer,

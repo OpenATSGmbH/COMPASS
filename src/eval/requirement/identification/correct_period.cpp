@@ -16,6 +16,7 @@
  */
 
 #include "requirement/identification/correct_period.h"
+#include "requirement/identification/identificationcorrectperiodconfigwidget.h"
 #include "requirement/group.h"
 
 #include "results/identification/correct_period.h"
@@ -25,10 +26,6 @@
 #include "sectorlayer.h"
 
 #include "logger.h"
-
-#include <QLineEdit>
-#include <QComboBox>
-#include <QFormLayout>
 
 using namespace std;
 using namespace Utils;
@@ -237,51 +234,6 @@ BaseConfigWidget* IdentificationCorrectPeriodConfig::createWidget_impl()
 std::string IdentificationCorrectPeriodConfig::probabilityDescription() const
 {
     return IdentificationCorrectPeriod::probabilityName(identification_type_);
-}
-
-/********************************************************************************************************
- * IdentificationCorrectPeriodConfigWidget
- ********************************************************************************************************/
-
-/**
-*/
-IdentificationCorrectPeriodConfigWidget::IdentificationCorrectPeriodConfigWidget(IdentificationCorrectPeriodConfig& cfg)
-:   IntervalBaseConfigWidget(cfg)
-{
-    prob_edit_->setToolTip(QString::fromStdString(IdentificationCorrectPeriod::probabilityName(config().identificationType())));
-
-    identification_type_combo_ = new QComboBox;
-    identification_type_combo_->addItem("Aircraft Address", QVariant((int)IdentificationCorrectPeriodConfig::IdentificationType::AircraftAddress));
-    identification_type_combo_->addItem("Aircraft ID", QVariant((int)IdentificationCorrectPeriodConfig::IdentificationType::AircraftID));
-    identification_type_combo_->addItem("Mode A", QVariant((int)IdentificationCorrectPeriodConfig::IdentificationType::ModeA));
-    identification_type_combo_->setCurrentIndex((int)config().identificationType());
-
-    connect(identification_type_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &IdentificationCorrectPeriodConfigWidget::identificationTypeChanged);
-
-    form_layout_->addRow("Identification Type", identification_type_combo_);
-}
-
-/**
-*/
-IdentificationCorrectPeriodConfig& IdentificationCorrectPeriodConfigWidget::config()
-{
-    return static_cast<IdentificationCorrectPeriodConfig&>(config_);
-}
-
-/**
-*/
-void IdentificationCorrectPeriodConfigWidget::identificationTypeChanged()
-{
-    auto data = identification_type_combo_->currentData();
-    traced_assert(!data.isNull());
-
-    auto id_type = (IdentificationCorrectPeriodConfig::IdentificationType)data.toInt();
-
-    loginf << "value " << IdentificationCorrectPeriod::identificationName(id_type);
-
-    config().identificationType(id_type);
-
-    prob_edit_->setToolTip(QString::fromStdString(IdentificationCorrectPeriod::probabilityName(config().identificationType())));
 }
 
 } // namespace EvaluationRequirement

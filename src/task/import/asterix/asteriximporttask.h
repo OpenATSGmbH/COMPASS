@@ -33,7 +33,6 @@
 #include "appmode.h"
 
 #include <QObject>
-#include <QMessageBox>
 
 #include <memory>
 
@@ -41,9 +40,7 @@
 class DBContentManager;
 class TaskManager;
 
-class ASTERIXStatusDialog;
 class ASTERIXNetworkReplaySender;
-class ASTERIXImportProgressDialog;
 
 class QTimer;
 
@@ -82,6 +79,14 @@ signals:
     void decodingStateChanged();
     void sourceUsageChanged();
 
+    // progress of a file import, shown by the UI (fileProgressStatus(), fileProgressWriting())
+    void fileProgressStartedSignal();
+    void fileProgressChangedSignal();
+    void fileProgressDoneSignal();
+
+    // a replay with stop at end has finished while live: live mode should be stopped
+    void liveStopRequestedSignal();
+
 public slots:
     void decodeASTERIXDoneSlot();
     void addDecodedASTERIXSlot();
@@ -116,8 +121,6 @@ public:
 
     static const int FinishTimeoutMs = 60000;
 
-    void runDialog(QWidget* parent = nullptr);
-
     const ASTERIXImportSource& source() const { return source_; }
     ASTERIXImportSource& source() { return source_; }
 
@@ -144,6 +147,11 @@ public:
     bool hasError() const { return error_; }
     const std::string& error() const { return error_message_; }
 
+    // file import progress (see the file progress signals)
+    const ASTERIXDecodeStatus& fileProgressStatus() const { return file_progress_status_; }
+    bool fileProgressWriting() const { return file_progress_writing_; }
+    void abortFileImport() { file_abort_requested_ = true; } // stops the file import on the next decode update
+
     // network replay (live simulation from IOSS recordings, see ASTERIXNetworkReplaySender)
     bool prepareReplay(const std::vector<std::string>& filenames, float speed,
                        const std::string& line_key, bool stop_at_end, std::string& error);
@@ -163,7 +171,7 @@ protected:
     void logRAMUsage(const std::string& context);
 
     bool maxLoadReached();
-    void updateFileProgressDialog(bool force=false);
+    void updateFileProgress(bool force=false);
 
     void onConfigurationChanged(const std::vector<std::string>& changed_params) override;
 
@@ -181,8 +189,7 @@ protected:
     ASTERIXImportTaskSettings settings_;
     ASTERIXImportSource       source_;
 
-    std::unique_ptr<ASTERIXImportProgressDialog> file_progress_dialog_;
-    std::unique_ptr<QTimer>                      data_received_timer_;
+    std::unique_ptr<QTimer> data_received_timer_;
 
     mutable std::shared_ptr<jASTERIX::jASTERIX> jasterix_;
     mutable std::string last_applied_asterix_config_; // signature of last config applied by configurejASTERIX, for logging
@@ -220,6 +227,11 @@ protected:
     boost::posix_time::ptime last_insert_time_;
     boost::posix_time::ptime last_file_progress_time_;
     std::string              last_file_progress_filename_; // file shown in the progress dialog
+
+    bool                file_progress_active_  {false}; // file progress announced and not done yet
+    ASTERIXDecodeStatus file_progress_status_;          // last decode status of the file progress
+    bool                file_progress_writing_ {false}; // decoding done, the queued data is being written
+    bool                file_abort_requested_  {false}; // see abortFileImport()
 
     boost::posix_time::ptime last_live_update_time_;
 

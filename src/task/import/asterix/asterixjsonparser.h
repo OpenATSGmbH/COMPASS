@@ -28,7 +28,6 @@
 #include <jasterix/iteminfo.h>
 
 #include <QAbstractItemModel>
-#include <QIcon>
 
 #include <memory>
 #include <string>
@@ -161,10 +160,6 @@ private:
     std::vector<std::string> not_added_dbcont_variables_; // existing dbcontvars not in mappings
 
     QStringList table_columns_ {"Active", "JSON Key", "DBContent Variable"};
-
-    QIcon todo_icon_;
-    QIcon unknown_icon_;
-    QIcon hint_icon_;
 
     // returns true on successful parse
     bool parseTargetReport(const nlohmann::json& tr, Buffer& buffer, size_t row_cnt) const;

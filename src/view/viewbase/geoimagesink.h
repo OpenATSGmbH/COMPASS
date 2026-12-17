@@ -21,7 +21,7 @@
 
 /**
  * View that accepts geo images exported by other views (e.g. the grid view's export).
- * - implemented by views next to View (e.g. GeographicView), found via ViewManager::viewsOfType<GeoImageSink>()
+ * - implemented by views next to View (e.g. GeographicView), found via ViewDeckManager::viewsOfType<GeoImageSink>()
  */
 class GeoImageSink
 {

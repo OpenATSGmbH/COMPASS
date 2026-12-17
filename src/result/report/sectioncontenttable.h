@@ -26,13 +26,10 @@
 #include <QAbstractItemModel>
 #include <QSortFilterProxyModel>
 #include <QBrush>
-#include <QTimer>
-#include <QWidget>
-#include <QVariant>
-#include <QPointer>
 
 #include <vector>
 #include <functional>
+#include <memory>
 
 #include <boost/optional.hpp>
 
@@ -41,17 +38,10 @@ class Section;
 
 class ViewableDataConfig;
 
-class PopupMenu;
-
 namespace Utils
 {
     class StringTable;
 }
-
-class QPushButton;
-class QTableView;
-class QMenu;
-class QToolBar;
 
 namespace ResultReport
 {
@@ -87,9 +77,13 @@ protected:
     bool lessThan(const QModelIndex& source_left, const QModelIndex& source_right) const override;
 };
 
-class SectionContentTableWidget;
+class SectionContentTableModel;
 
 /**
+ * Table content of a report section.
+ * - owns its item model and sort / filter proxy (created on first use, main thread only), which the
+ *   export and the table widget share => the export shows the rows in the order and filter of the UI
+ * - holds the sort and filter state and applies it to the proxy, the widget only attaches to it
  */
 class SectionContentTable : public SectionContent
 {
@@ -102,11 +96,23 @@ public:
 
     enum SpecialRole
     {
-        CellStyleRole = Qt::UserRole + 1
+        CellStyleRole = Qt::UserRole + 1,
+        CellIconRole                      // icon file name, the table widget shows the icon
     };
 
     typedef std::map<std::pair<int,int>, unsigned int> CellStyles;
     typedef std::map<std::string, TableColumnGroup>    ColumnGroups;
+
+    /**
+     * File a table callback needs, asked for by the table widget before the callback runs.
+     */
+    struct FileRequest
+    {
+        std::string filter; // e.g. "CSV Files (*.csv)"
+        std::string suffix; // default suffix, e.g. "csv"
+    };
+
+    typedef std::function<Result(const std::string& path)> FileCallBack;
     
     SectionContentTable(unsigned int id,
                         const std::string& name, 
@@ -121,8 +127,7 @@ public:
 
     virtual std::string resourceExtension() const override;
 
-    virtual void addContentUI(QVBoxLayout* layout, 
-                              bool force_ui_reset) override;
+    virtual QWidget* createWidget() override;
 
     void enableTooltips();
 
@@ -168,7 +173,25 @@ public:
     bool showUnused() const;
     void showUnused(bool value);
 
+    bool sortable() const { return sortable_; }
+
+    SectionContentTableModel* itemModel() const;
+    TableQSortFilterProxyModel* proxyModel() const;
+    unsigned int fromProxy(unsigned int proxy_row) const;
+
     void registerCallBack(const std::string& name, const std::function<void()>& func);
+    void registerFileCallBack(const std::string& name,
+                              const FileRequest& request,
+                              const FileCallBack& func);
+
+    std::vector<std::string> callBackNames() const;
+    const FileRequest* callBackFileRequest(const std::string& name) const;
+    void executeCallback(const std::string& name);
+    Result executeFileCallback(const std::string& name, const std::string& path);
+
+    void toggleShowUnused();
+
+    std::string lastUsedPath();
 
     QVariant data(const QModelIndex& index, int role) const;
     QVariant data(int row, int col, int role) const;
@@ -176,8 +199,6 @@ public:
     
     bool clicked(unsigned int row);
     void doubleClicked(unsigned int row);
-    void customContextMenu(unsigned int row, const QPoint& pos);
-    void addActionsToMenu(QMenu* menu);
 
     nlohmann::json jsonConfig() const override final;
     bool configure(const nlohmann::json& j) override final;
@@ -202,15 +223,14 @@ public:
     unsigned int numProxyColumns () const;
     std::vector<std::string> proxyHeadings() const;
 
-    void copyContent();
-    void copySelectedRow(bool export_headings);
+    std::string csvText() const;
+    std::string rowCSV(unsigned int proxy_row, bool export_headings) const;
 
     static boost::optional<QColor> cellTextColor(unsigned int style);
     static boost::optional<QColor> cellBGColor(unsigned int style);
     static std::string cellTextColorLatex(unsigned int style);
     static std::string cellBGColorLatex(unsigned int style);
     static boost::optional<std::pair<std::string, std::string>> cellIconFn(const nlohmann::json& data);
-    static boost::optional<std::pair<QIcon, std::string>> cellIcon(const nlohmann::json& data);
     static boost::optional<bool> cellChecked(const nlohmann::json& data);
     static void cellFont(QFont& font, unsigned int style);
     static bool cellIsInactive(unsigned int style);
@@ -249,6 +269,9 @@ public:
     static const std::string FieldColGroupName;
     static const std::string FieldColGroupColumns;
     static const std::string FieldColGroupEnabledOnInit;
+
+    static const std::string FieldConfigShowUnused;     // view state (jsonConfig / configure)
+    static const std::string FieldConfigColGroupStates; // view state (jsonConfig / configure)
 
     static const QColor ColorTextRed;
     static const QColor ColorTextOrange;
@@ -290,15 +313,8 @@ protected:
 
     unsigned int addFigure (const SectionContentViewable& viewable);
 
-    SectionContentTableWidget* createTableWidget() const;
-    const SectionContentTableWidget* tableWidget() const;
-    SectionContentTableWidget* tableWidget();
-    SectionContentTableWidget* getOrCreateTableWidget();
-    const SectionContentTableWidget* getOrCreateTableWidget() const;
-
-    void toggleShowUnused();
-
-    void executeCallback(const std::string& name);
+    void createModels() const;
+    void resetModel(const std::function<void()>& func);
 
     void updateGroupColumns(bool update_widget = true);
     void updateGroupColumns(const TableColumnGroup& col_group,
@@ -339,16 +355,35 @@ protected:
     ColumnGroups  column_groups_;
     unsigned int  latex_ref_column_ = 0;
 
-    // null once the section widget which holds the table widget was deleted
-    mutable QPointer<SectionContentTableWidget> table_widget_;
+    // created on first use; the proxy is declared last => destroyed before its source model
+    mutable std::unique_ptr<SectionContentTableModel>   item_model_;
+    mutable std::unique_ptr<TableQSortFilterProxyModel> proxy_model_;
 
-    std::map<std::string, std::function<void()>> callback_map_;
+    /**
+     * Callback of the table's options menu: plain, or with a file asked for by the table widget.
+     */
+    struct CallBack
+    {
+        std::function<void()>        func;      // plain callback
+        boost::optional<FileRequest> file;      // set => file callback
+        FileCallBack                 file_func; // file callback
+    };
+
+    std::map<std::string, CallBack> callback_map_; // name -> callback, menu order by name
 };
 
 /**
+ * Item model of a table content, owned by the content. Its signals report content changes to the table widget.
  */
 class SectionContentTableModel : public QAbstractItemModel
 {
+    Q_OBJECT
+
+signals:
+    void columnVisibilityChangedSignal(); // column groups switched
+    void contentLoadedSignal();           // on-demand rows loaded
+    void showUnusedAboutToChangeSignal(); // the filter changes next, by a reset
+
 public:
     SectionContentTableModel(SectionContentTable* content_table, QObject* parent = nullptr);
     virtual ~SectionContentTableModel() = default;
@@ -369,81 +404,6 @@ protected:
 
 private:
     SectionContentTable* content_table_ = nullptr;
-};
-
-/**
- */
-class SectionContentTableWidget : public QWidget
-{
-public:
-    SectionContentTableWidget(SectionContentTable* content_table, 
-                              bool show_unused,
-                              int sort_column = -1,
-                              Qt::SortOrder sort_order = Qt::AscendingOrder,
-                              QWidget* parent = nullptr);
-    virtual ~SectionContentTableWidget();
-
-    SectionContentTableModel* itemModel();
-    const SectionContentTableModel* itemModel() const;
-    TableQSortFilterProxyModel* proxyModel();
-    const TableQSortFilterProxyModel* proxyModel() const;
-    QTableView* tableView();
-    const QTableView* tableView() const;
-
-    void showUnused(bool show);
-    void resizeContent();
-    void updateColumnVisibility();
-
-    int fromProxy(int proxy_row) const;
-    int scrollPosV() const;
-    int scrollPosH() const;
-
-    nlohmann::json jsonConfig() const;
-    bool configure(const nlohmann::json& j);
-
-    static const int DoubleClickCheckIntervalMSecs;
-    static const int MaxVisibleRows;
-
-    static const std::string FieldConfigSortColumn;
-    static const std::string FieldConfigSortOrder;
-    static const std::string FieldConfigScrollPosV;
-    static const std::string FieldConfigScrollPosH;
-    static const std::string FieldConfigShowUnused;
-    static const std::string FieldConfigSelectedRow;
-    static const std::string FieldColGroupStates;
-
-protected:
-    bool eventFilter(QObject *watched, QEvent *event) override final;
-
-private:
-    void clicked(const QModelIndex& index);
-    void doubleClicked(const QModelIndex& index);
-    void customContextMenu(const QPoint& p);
-    void performClickAction();
-    void updateOptionsMenu();
-    void updateToolBar();
-    void updateScrollBarV();
-    void updateScrollBarH();
-    int selectedRow() const;
-    void applyPendingSelection();
-
-    SectionContentTable*        content_table_     = nullptr;
-    SectionContentTableModel*   model_             = nullptr;
-    TableQSortFilterProxyModel* proxy_model_       = nullptr;
-    QTableView*                 table_view_        = nullptr;
-    QPushButton*                options_button_    = nullptr;
-    std::unique_ptr<PopupMenu>  options_menu_;
-    QToolBar*                   col_group_toolbar_ = nullptr;
-
-    int           sort_column_ = -1;
-    Qt::SortOrder sort_order_  = Qt::AscendingOrder;
-
-    QTimer                        click_action_timer_;
-    boost::optional<unsigned int> last_clicked_row_index_;
-    boost::optional<int>          scroll_pos_h_;
-    boost::optional<int>          scroll_pos_v_;
-    boost::optional<int>          pending_selected_row_;       // source row to select once its row exists (restore, model reset)
-    bool                          restoring_selection_ = false; // selection set by code => no click action
 };
 
 }

@@ -25,6 +25,7 @@
 #include <vector>
 
 #include <QWidget>
+#include <QPointer>
 
 #include "appmode.h"
 #include "configpanelstate.h"
@@ -152,7 +153,10 @@ public:
     void liveReload();
     /// a reload follows the next clear, see ViewModel::beginDataReload()
     void beginDataReload();
+    /// the model's layers fill the panel's data rows, through a ViewLayerPanelAdapter (owned by the panel's model)
     void attachLayerPanel(ViewLayerTreeModel* layer_model);
+    /// the model of the attached layer panel, nullptr if none or gone
+    ViewLayerTreeModel* layerPanelModel() const;
 
     // data state
 
@@ -301,6 +305,7 @@ private:
     //view widget components
     ViewToolWidget*      tool_widget_   = nullptr;
     ViewModel*           model_         = nullptr; // NOT owned
+    QPointer<ViewLayerTreeModel> layer_panel_model_; // of the attached layer panel, owned by the config widget
     ViewRenderWidget*    render_widget_ = nullptr;
     ViewConfigWidget*    config_widget_ = nullptr;
     ViewInfoWidget*      info_widget_   = nullptr;

@@ -25,7 +25,6 @@
 #include "imanager.h"
 #include "dbcontent/variable/variableset.h"
 #include "appmode.h"
-#include "viewpresets.h"
 
 #include <QObject>
 
@@ -44,7 +43,6 @@ class DBContentManager;
 class JobManager;
 class LicenseManager;
 class ProjectionManager;
-class IMainWindow;
 class Buffer;
 
 namespace context
@@ -54,24 +52,27 @@ namespace context
 class DBContentDataSet;
 class LiveDataFeed;
 struct LoadRequest;
-class ViewContainer;
-class ViewContainerWidget;
-//class ViewManagerWidget;
-class View;
 class ViewableDataConfig;
-class ViewPointsWidget;
-class ViewPointsReportGenerator;
+class ViewPointsTableModel;
+class ViewPointsFilterProxyModel;
+class ViewDeckManager;
+class IViewUI;
 
-class QWidget;
-class ViewDeck;
 class LoadController;
 class LiveController;
 
 /**
-*/
+ * Data part of the view system: the displayed dataset and its load / live lifecycle, the selection, the view points,
+ * the reload state and the stored read sets.
+ * - reaches the views only through the installed view UI (IViewUI, ViewDeckManager), none headless
+ * - configuration parent of the UI children (containers, view windows, report generator), which the view UI creates
+ *   and owns
+ */
 class COMPASS_VIEW_API ViewManager : public QObject, public Configurable, public IViewProvider, public IManager
 {
     Q_OBJECT
+
+    friend class ViewDeckManager; // adds the UI children it decides on, keeps the read sets while resetting the views
 
   signals:
     void selectionChangedSignal();
@@ -83,11 +84,13 @@ class COMPASS_VIEW_API ViewManager : public QObject, public Configurable, public
     // never to DBContentManager, whose loads may be issuer-private batch loads.
     void loadingStartedSignal();
     void loadingDoneSignal();
-    void unshowViewPointSignal (ViewableDataConfig* vp);
-    void showViewPointSignal (ViewableDataConfig* vp);
+    void unshowViewPointSignal(ViewableDataConfig* vp);
+    void showViewPointSignal(ViewableDataConfig* vp);
+    // right after showViewPointSignal (all its receivers consumed the view point), before the load;
+    // open_view_deck = the view point asks to show its views
+    void viewPointShownSignal(const ViewableDataConfig* vp, bool open_view_deck);
     void reloadStateChanged();
     void automaticUpdatesChanged();
-    void presetEdited(ViewPresets::EditAction ea);
     void databaseOpenedSignal(); // relay at the end of databaseOpenedSlot, for the view widgets
     void databaseClosedSignal(); // relay at the end of databaseClosedSlot, for the view widgets
     // live overload check of a tick attempt, forwarded from the live session (see LiveController)
@@ -96,7 +99,6 @@ class COMPASS_VIEW_API ViewManager : public QObject, public Configurable, public
                                    bool overloaded,
                                    unsigned int held_ticks,
                                    unsigned int hold_ticks);
-
   public slots:
     void selectionChangedSlot();
 
@@ -111,12 +113,7 @@ class COMPASS_VIEW_API ViewManager : public QObject, public Configurable, public
     void sourceDataChangedSlot(const std::vector<std::string>& names, bool reset, bool last);
     void loadingDoneSlot(); // emitted when all dbconts have finished loading
 
-    // a view finished its asynchronous processing (view processingFinishedSignal):
-    // fires the deferred load-done edge once no view is pending anymore
-    void viewProcessingStartedSlot();
-    void viewProcessingFinishedSlot();
-
-    void appModeSwitchSlot (AppMode app_mode_previous, AppMode app_mode_current);
+    void appModeSwitchSlot(AppMode app_mode_previous, AppMode app_mode_current);
 
     // ASTERIX live watchdog trigger -> one live tick (delegates to the live session)
     void forceLiveUpdate();
@@ -144,8 +141,7 @@ class COMPASS_VIEW_API ViewManager : public QObject, public Configurable, public
                      JobManager& job_manager,
                      LicenseManager& license_manager,
                      ProjectionManager& projection_manager);
-    bool checkWired() const override; // without the main window, set later
-    void setMainWindow(IMainWindow& main_window) { main_window_ = &main_window; }
+    bool checkWired() const override;
     void setLiveImportBacklogSizeFunc(const std::function<unsigned int()>& func) { live_import_backlog_size_func_ = func; }
 
     FilterManager& filterManager();
@@ -154,12 +150,22 @@ class COMPASS_VIEW_API ViewManager : public QObject, public Configurable, public
     JobManager& jobManager();
     LicenseManager& licenseManager();
     ProjectionManager& projectionManager();
-    IMainWindow& mainWindow();
 
     unsigned int liveImportBacklogSize() const; // ASTERIX packets in processing
 
-    void init(ViewDeck* main_view_deck);
-    void close();
+    void init();  // data part (composition root)
+    void close(); // also closes the UI children of an installed view UI
+
+    // the views, installed once by the UI host, none headless (the view calls are then skipped);
+    // installing creates the stored UI children (containers, view windows, report generator) through it
+    void setViewUI(IViewUI* view_ui);
+    bool hasViewUI() const { return view_ui_ != nullptr; }
+
+    // reported by the view UI: a view started / finished its asynchronous processing,
+    // was_pending = the view phase of the load waited on it
+    void viewProcessingStarted();
+    void viewProcessingFinished(bool was_pending);
+    void viewRemoved(); // a view is gone, a deferred load-done edge may have waited on it
 
     void clearDataInViews() override;
 
@@ -184,46 +190,14 @@ class COMPASS_VIEW_API ViewManager : public QObject, public Configurable, public
     void storeSelectedRecNums(const std::vector<std::uint64_t>& selected) override;
     void clearSelectedRecNums();
 
-    void registerView(View* view);
-    void unregisterView(View* view);
-    bool isRegistered(View* view);
-
-    ViewContainerWidget* addNewContainerWidget();
-
-    // void deleteContainer (std::string instance_name);
-    void removeContainer(std::string instance_name);
-    void deleteContainerWidget(std::string instance_name);
-    void removeContainerWidget(std::string instance_name);
-
-    void viewShutdown(View* view, const std::string& err = "");
-
-    std::map<std::string, ViewContainer*> getContainers() { return containers_; }
-    std::map<std::string, ViewContainerWidget*> getContainerWidgets() { return container_widgets_; }
-    std::map<std::string, View*> getViews() { return views_; }
-    View* latestView();
-    ViewContainerWidget* latestViewContainer();
-
-    QWidget* viewContainerWidget(const std::string& name) override;
-    QWidget* latestViewContainerWidget() override;
-    QWidget* latestViewWidget() override;
-
     dbContent::VariableSet getReadSet(const std::string& dbcontent_name) override;
 
-    //@TODO: needed because of view container widget hack in ui_test_find.h
-    //remove if no longer needed!
-    ViewContainerWidget* containerWidget(const std::string& container_widget_name)
-    {
-        auto it = container_widgets_.find(container_widget_name);
-        if (it == container_widgets_.end())
-            return nullptr;
+    // view points of the database, shown sorted and filtered through the proxy (state set by the view points widget)
+    ViewPointsTableModel& viewPointsModel();
+    ViewPointsFilterProxyModel& viewPointsProxyModel();
+    std::vector<unsigned int> viewPoints() const;       // ids of all view points, in model order
+    std::vector<unsigned int> viewedViewPoints() const; // ids of the shown view points, in proxy order
 
-        return it->second;
-    }
-
-    ViewPointsWidget* viewPointsWidget() const;
-    ViewPointsReportGenerator& viewPointsGenerator();
-
-    void loadViewPoints();
     std::pair<bool, std::string> loadViewPoints(nlohmann::json json_obj);
     void clearViewPoints();
     void addViewPoints(const std::vector <nlohmann::json>& viewpoints);
@@ -242,23 +216,7 @@ class COMPASS_VIEW_API ViewManager : public QObject, public Configurable, public
     void unsetCurrentViewPoint ();
     void doViewPointAfterLoad ();
 
-    /// For each view container, if the view selected in its View Deck does
-    /// not accept any annotation feature type present in `viewable`, switch
-    /// the container to the first view (in container order) that does. No
-    /// switch occurs when the current view is already compatible, when no
-    /// container holds a compatible view, when the viewable has no
-    /// annotation features, or when the View Deck is collapsed and
-    /// open_view_deck is false. With open_view_deck, a collapsed View Deck
-    /// opens and shows a compatible view.
-    void activateCompatibleViews(const ViewableDataConfig* viewable, bool open_view_deck);
-
     void selectTimeWindow(boost::posix_time::ptime ts_min, boost::posix_time::ptime ts_max);
-
-    std::map<std::string, std::string> viewClassList() const;
-
-    unsigned int newViewNumber(const std::string& class_name);
-    std::string newViewInstanceId(const std::string& class_name);
-    std::string newViewName(const std::string& class_name);
 
     // disables propagation of data to the views. used when loading is performed for processing purposes
 
@@ -273,14 +231,9 @@ class COMPASS_VIEW_API ViewManager : public QObject, public Configurable, public
     // used for the duration of a report export - see LoadController
     void setLoadDialogsSuppressed(bool suppressed);
 
-    /// Restores the views and view windows of the application start, closes the added ones.
-    void resetToStartupConfiguration();
+    LoadController& loadController() { return *load_controller_; } // progress of the view loads, shown by the UI host
 
     bool isInitialized() const;
-
-    bool viewPresetsEnabled() const;
-    ViewPresets& viewPresets() { return presets_; }
-    const ViewPresets& viewPresets() const { return presets_; }
 
     void notifyReloadStateChanged();
     bool reloadNeeded() const;
@@ -289,28 +242,22 @@ class COMPASS_VIEW_API ViewManager : public QObject, public Configurable, public
     bool automaticReloadEnabled() const;
     bool automaticRedrawEnabled() const;
 
-    void updateFeatures();
-
-    template<class T>
-    std::vector<T*> viewsOfType()
-    {
-        std::vector<T*> views;
-        for (const auto& v : views_)
-        {
-            T* vt = dynamic_cast<T*>(v.second);
-            if (vt != nullptr)
-                views.push_back(vt);
-        }
-
-        return views;
-    }
-
 protected:
     virtual GenerateResult generateSubConfigurable_impl(nlohmann::json& child_json) override;
-    virtual void checkSubConfigurables();
+    virtual void checkSubConfigurables() override;
 
+    // for the deck manager (friend):
+    // a new UI child below this configuration (e.g. a view window), created through the view UI;
+    // config: its entry, empty for the defaults
+    void addUIChild(const std::string& class_name,
+                    const std::string& instance_name,
+                    const nlohmann::json& config = nlohmann::json());
+
+    // read sets of the views kept while the views are replaced
     void enableStoredReadSets();
     void disableStoredReadSets();
+
+    bool hasStoredSubConfig(const std::string& class_name) const;
 
     // runs a request as the new display source (selection carry-over + view clear +
     // setCurrentSource); used by reload() and by the paused-display load
@@ -332,6 +279,8 @@ protected:
     // the deferred tail of loadingDoneSlot: dialog close + external done bookend
     void finishLoadingDone();
 
+    unsigned int numViews() const; // 0 without a view UI
+
     // selection carry-over across (re)loads (owned here - a view concern):
     // captureSelection() reads selected_ from the current source before a reload swaps
     // it away; applyCarriedSelection() restores it onto freshly arrived buffers.
@@ -349,11 +298,12 @@ protected:
     JobManager*                job_manager_     = nullptr;
     LicenseManager*            license_manager_ = nullptr;
     ProjectionManager*         projection_manager_ = nullptr;
-    IMainWindow*               main_window_     = nullptr;
 
     std::function<unsigned int()> live_import_backlog_size_func_; // ASTERIX packets in processing, set by the root
 
-    ViewPointsWidget* view_points_widget_{nullptr};
+    // proxy declared after the model, so it is destroyed first
+    std::unique_ptr<ViewPointsTableModel>       view_points_model_;
+    std::unique_ptr<ViewPointsFilterProxyModel> view_points_proxy_model_;
 
     Config config_;
 
@@ -362,14 +312,11 @@ protected:
     bool reload_needed_   = false;
 
     // the load-done edge (dialog close + loadingDoneSignal) is held back because a
-    // view still processes data asynchronously; released in viewProcessingFinishedSlot.
+    // view still processes data asynchronously; released in viewProcessingFinished.
     // Cleared when a new load starts (the deferred done of a superseded load is dropped).
     bool loading_done_deferred_ = false;
 
-    // views whose asynchronous processing the view-phase progress is still waiting on:
-    // each advances the progress when it reports finished, so the dialog reflects
-    // finished views rather than dispatched ones
-    std::set<View*> pending_views_;
+    IViewUI* view_ui_ = nullptr; // the views, installed by the UI host
 
     // Diagnostic state for loading lifecycle:
     //   loading_done_dispatched_: set true after a loadingDoneSlot body completes,
@@ -379,25 +326,12 @@ protected:
     bool loading_done_dispatched_ = false;
     std::string current_dispatch_;
 
-    ViewDeck* main_view_deck_{nullptr};
-
-    std::map<std::string, ViewContainer*> containers_;
-    std::map<std::string, ViewContainerWidget*> container_widgets_;
-
-    // copies of the ViewContainer and ViewContainerWidget config entries at the start, with their
-    // nested view configs: a created view takes the nested config out of its entry
-    std::vector<nlohmann::json> startup_container_configs_;
-
-    std::map<std::string, View*> views_;
-
     std::shared_ptr<DBContentDataSet> current_source_; // subscribed data source
 
     std::unique_ptr<LoadController> load_controller_; // view-load dialog/cursor/progress
     std::unique_ptr<LiveController> live_controller_; // live session: feed + tick
 
     std::map<std::string, std::set<std::uint64_t>> carried_selection_; // selected rec nums carried between loads
-
-    std::unique_ptr<ViewPointsReportGenerator> view_points_report_gen_;
 
     ViewableDataConfig* current_viewable_ {nullptr};
     /// Set when the viewable was handed over with shared ownership, to keep it
@@ -406,10 +340,6 @@ protected:
     std::shared_ptr<ViewableDataConfig> current_viewable_owned_;
     bool view_point_data_selected_ {false};
 
-    unsigned int container_count_{0};
-
     bool use_tmp_stored_readset_ {false};
     std::map<std::string, dbContent::VariableSet> tmp_stored_readset_;
-
-    ViewPresets presets_;
 };

@@ -27,11 +27,14 @@
 #include "viewloadstatewidget.h"
 #include "viewpresetwidget.h"
 #include "viewinfowidget.h"
+#include "viewlayertreemodel.h"
+#include "viewlayerpaneladapter.h"
 #include "files.h"
 #include "ui_test_common.h"
 #include "dbcontentmanager.h"
 #include "dbcontent.h"
 #include "viewmanager.h"
+#include "viewdeckmanager.h"
 #include "buffer.h"
 #include "dbcontent/variable/variable.h"
 #include "logger.h"
@@ -109,7 +112,7 @@ void ViewWidget::createStandardLayout()
     main_layout->addLayout(top_layout_);
 
     //create preset selection
-    if (view_->viewManager().viewPresetsEnabled())
+    if (view_->deckManager().viewPresetsEnabled())
     {
         preset_widget_ = new ViewPresetWidget(view_, this);
         preset_widget_->setFixedWidth(PresetSelectionWidth);
@@ -881,7 +884,19 @@ void ViewWidget::beginDataReload()
  */
 void ViewWidget::attachLayerPanel(ViewLayerTreeModel* layer_model)
 {
-    model_->attachLayerPanel(layer_model);
+    traced_assert(layer_model);
+
+    layer_panel_model_ = layer_model;
+
+    // child of the layer tree model, attaches itself to the model (first rebuild of the data rows)
+    new ViewLayerPanelAdapter(*model_, *layer_model, ViewLayerPanelAdapter::Mode::Panel);
+}
+
+/**
+ */
+ViewLayerTreeModel* ViewWidget::layerPanelModel() const
+{
+    return layer_panel_model_.data();
 }
 
 /**

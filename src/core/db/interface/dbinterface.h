@@ -55,9 +55,6 @@ class Result;
 
 class PropertyList;
 
-class QWidget;
-class QProgressDialog;
-
 static const std::string TABLE_NAME_PROPERTIES = "properties";
 static const std::string TABLE_NAME_SECTORS    = "sectors";
 static const std::string TABLE_NAME_VIEWPOINTS = "viewpoints";
@@ -97,7 +94,7 @@ public:
     void exportDBFile(const std::string& filename);
     void closeDB();
 
-    bool cleanupDB(bool show_dialog = false);
+    Result cleanupDB();
     bool cleanupInProgress() const { return cleanup_in_progress_; }
     void printDBState(); // logs rows, db file blocks, wal size, duckdb memory and process RAM
 

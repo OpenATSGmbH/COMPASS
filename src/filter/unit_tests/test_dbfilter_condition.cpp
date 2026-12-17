@@ -22,7 +22,7 @@
 #include "dbcontent/dbcontent.h"
 #include "dbcontent/variable/variableset.h"
 
-#include <QLabel>
+#include <QSignalSpy>
 
 using namespace dbContent;
 
@@ -545,7 +545,7 @@ TEST_CASE("DBFilter condition label base text", "[filter][condition][label]")
     REQUIRE(filter.getNumConditions() == 1);
     auto* cond = filter.getConditions().at(0).get();
 
-    CHECK(cond->getLabel()->text().toStdString() == "Latitude <=");
+    CHECK(cond->labelText() == "Latitude <=");
 }
 
 TEST_CASE("DBFilter condition setLabelPrefix updates label text", "[filter][condition][label]")
@@ -574,16 +574,16 @@ TEST_CASE("DBFilter condition setLabelPrefix updates label text", "[filter][cond
     DBFilter filter(cfg, true, nullptr, mock);
     auto* cond = filter.getConditions().at(0).get();
 
-    CHECK(cond->getLabel()->text().toStdString() == "Latitude >=");
+    CHECK(cond->labelText() == "Latitude >=");
 
     cond->setLabelPrefix("AND ");
-    CHECK(cond->getLabel()->text().toStdString() == "AND Latitude >=");
+    CHECK(cond->labelText() == "AND Latitude >=");
 
     cond->setLabelPrefix("OR ");
-    CHECK(cond->getLabel()->text().toStdString() == "OR Latitude >=");
+    CHECK(cond->labelText() == "OR Latitude >=");
 
     cond->setLabelPrefix("");
-    CHECK(cond->getLabel()->text().toStdString() == "Latitude >=");
+    CHECK(cond->labelText() == "Latitude >=");
 }
 
 TEST_CASE("DBFilter conditionLogic default and setter", "[filter][condition][label]")
@@ -659,9 +659,9 @@ TEST_CASE("DBFilter multi-condition AND label prefixes", "[filter][condition][la
             conditions.at(cnt)->setLabelPrefix("");
     }
 
-    CHECK(conditions.at(0)->getLabel()->text().toStdString() == "Latitude <=");
-    CHECK(conditions.at(1)->getLabel()->text().toStdString() == "AND Latitude >=");
-    CHECK(conditions.at(2)->getLabel()->text().toStdString() == "AND Longitude <=");
+    CHECK(conditions.at(0)->labelText() == "Latitude <=");
+    CHECK(conditions.at(1)->labelText() == "AND Latitude >=");
+    CHECK(conditions.at(2)->labelText() == "AND Longitude <=");
 }
 
 TEST_CASE("DBFilter multi-condition OR label prefixes", "[filter][condition][label]")
@@ -709,6 +709,71 @@ TEST_CASE("DBFilter multi-condition OR label prefixes", "[filter][condition][lab
             conditions.at(cnt)->setLabelPrefix("");
     }
 
-    CHECK(conditions.at(0)->getLabel()->text().toStdString() == "Mode C Code >");
-    CHECK(conditions.at(1)->getLabel()->text().toStdString() == "OR Latitude >=");
+    CHECK(conditions.at(0)->labelText() == "Mode C Code >");
+    CHECK(conditions.at(1)->labelText() == "OR Latitude >=");
+}
+
+TEST_CASE("DBFilter condition value input and data side changes", "[filter][condition][value]")
+{
+    auto mock = createStandardMock();
+    auto cfg = makeFilterConfig("DBFilter", "TestFilter", {
+        {"active", true},
+        {"is_custom", true},
+        {"name", "TestFilter"}
+    });
+
+    cfg["sub_configs"] = nlohmann::json::array({
+        {
+            {"class_name", "DBFilterCondition"},
+            {"instance_name", "LatCond"},
+            {"parameters", {
+                {"operator", ">="}, {"value", "40.0"},
+                {"variable_dbcontent_name", "Meta"}, {"variable_name", "Latitude"}
+            }}
+        }
+    });
+
+    DBFilter filter(cfg, true, nullptr, mock);
+    auto* cond = filter.getConditions().at(0).get();
+
+    QSignalSpy changed(cond, &DBFilterCondition::changedSignal);
+
+    SECTION("typed valid value is stored, without a change report")
+    {
+        CHECK(cond->setInputValue("45.5"));
+        CHECK(cond->getValue() == "45.5");
+        CHECK(!cond->valueInvalid());
+        CHECK(changed.count() == 0);
+    }
+
+    SECTION("typed invalid value keeps the last valid value and marks the condition")
+    {
+        CHECK(!cond->setInputValue("abc"));
+        CHECK(cond->getValue() == "40.0");
+        CHECK(cond->valueInvalid());
+
+        CHECK(cond->setInputValue("41.0"));
+        CHECK(cond->getValue() == "41.0");
+        CHECK(!cond->valueInvalid());
+    }
+
+    SECTION("value set on the data side is stored, checked and reported")
+    {
+        cond->setValue("abc");
+        CHECK(cond->getValue() == "abc");
+        CHECK(cond->valueInvalid());
+        CHECK(changed.count() == 1);
+
+        cond->setValue("42.0");
+        CHECK(cond->getValue() == "42.0");
+        CHECK(!cond->valueInvalid());
+        CHECK(changed.count() == 2);
+    }
+
+    SECTION("label prefix is reported")
+    {
+        cond->setLabelPrefix("AND ");
+        CHECK(cond->labelText() == "AND Latitude >=");
+        CHECK(changed.count() == 1);
+    }
 }

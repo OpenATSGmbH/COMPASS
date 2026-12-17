@@ -22,7 +22,6 @@
 #include "variableviewmodel.h"
 #include "viewlayertreemodel.h"
 #include "annotationsrootitem.h"
-#include "viewpointgenerator.h"
 
 #include "viewabledataconfig.h"
 
@@ -72,7 +71,7 @@ void VariableView::setModel(VariableViewModel* model)
  */
 void VariableView::updateAnnotationsTree()
 {
-    auto* layer_model = model_ ? model_->layerPanelModel() : nullptr;
+    auto* layer_model = widget_ ? widget_->layerPanelModel() : nullptr;
     if (!layer_model || !layer_model->annotationsRootItem())
         return;
 
@@ -426,41 +425,6 @@ void VariableView::clearAnnotations()
 
 /**
  */
-std::vector<VariableView::AnnotationGroup> VariableView::scanForAnnotations(const nlohmann::json& view_point,
-                                                                            const std::set<std::string>& feature_types)
-{
-    //scan view point for annotation features
-    auto features = ViewPointGenVP::scanForFeatures(view_point, feature_types);
-
-    std::map<std::string, AnnotationGroup> groups;
-
-    for (const auto& feat : features)
-    {
-        PlotMetadata metadata;
-        
-        if (feat.feature_json.contains(ViewPointGenFeature::FeatureFieldNamePlotMetadata))
-            metadata.fromJSON(feat.feature_json[ ViewPointGenFeature::FeatureFieldNamePlotMetadata ]);
-
-        auto& group = groups[ metadata.plot_group_ ];
-        group.name = metadata.plot_group_;
-
-        Annotation anno;
-        anno.feature_json = feat.feature_json;
-        anno.metadata     = metadata;
-
-        group.annotations.push_back(anno);
-    }
-
-    std::vector<AnnotationGroup> annotations;
-
-    for (const auto& g : groups)
-        annotations.push_back(g.second);
-
-    return annotations;
-}
-
-/**
- */
 void VariableView::scanViewPointForAnnotations()
 {
     clearAnnotations();
@@ -468,7 +432,7 @@ void VariableView::scanViewPointForAnnotations()
     if (!current_view_point_)
         return;
 
-    annotations_ = scanForAnnotations(current_view_point_->data(), acceptedAnnotationFeatureTypes());
+    annotations_ = view_annotations::scanForAnnotations(current_view_point_->data(), acceptedAnnotationFeatureTypes());
 
     if (annotations_.empty())
         return;

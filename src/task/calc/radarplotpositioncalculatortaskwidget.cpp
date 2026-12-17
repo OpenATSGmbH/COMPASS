@@ -43,16 +43,13 @@ RadarPlotPositionCalculatorTaskWidget::RadarPlotPositionCalculatorTaskWidget(
 {
     QVBoxLayout* main_layout = new QVBoxLayout();
 
-    main_layout->addWidget(task_.projectionManager().widget());
+    main_layout->addWidget(new ProjectionManagerWidget(task_.projectionManager()));
 
     main_layout->addStretch();
 
     setLayout(main_layout);
 }
 
-RadarPlotPositionCalculatorTaskWidget::~RadarPlotPositionCalculatorTaskWidget()
-{
-    task_.projectionManager().deleteWidget();
-}
+RadarPlotPositionCalculatorTaskWidget::~RadarPlotPositionCalculatorTaskWidget() = default;
 
 

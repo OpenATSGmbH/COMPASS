@@ -23,6 +23,7 @@
 
 class ViewDeck;
 class ViewManager;
+class ViewDeckManager;
 class ViewContainer;
 
 /**
@@ -34,7 +35,7 @@ class ViewContainer;
 class ViewContainerWidget : public QWidget, public Configurable
 {
   public:
-    ViewContainerWidget(nlohmann::json& config, ViewManager& view_manager);
+    ViewContainerWidget(nlohmann::json& config, ViewManager& view_manager, ViewDeckManager& deck_manager);
     virtual ~ViewContainerWidget();
 
     const std::string& name() { return name_; }
@@ -45,7 +46,8 @@ class ViewContainerWidget : public QWidget, public Configurable
   protected:
     virtual GenerateResult generateSubConfigurable_impl(nlohmann::json& child_json) override;
 
-    ViewManager& view_manager_;
+    ViewManager&     view_manager_;
+    ViewDeckManager& deck_manager_;
     std::string name_;
 
     unsigned int pos_x_;

@@ -16,9 +16,9 @@
  */
 
 #include "livecontroller.h"
-#include "dialogs.h"
 #include "viewmanager.h"
 #include "appstate.h"
+#include "appui.h"
 #include "dbcontent/dbcontent.h"
 #include "dbcontent/dbcontentmanager.h"
 #include "dbcontent/dbcontentdataengine.h"
@@ -34,9 +34,7 @@
 #include "timeconv.h"
 #include "logger.h"
 
-#include <QApplication>
 #include <QCoreApplication>
-#include <QMessageBox>
 
 using namespace Utils;
 
@@ -182,15 +180,15 @@ void LiveController::reloadWindow(const QString& title)
     // and unlike an offline load it shows no progress dialog - without a modal the user could
     // click Pause/Resume mid-load and re-enter the app-mode transition. The modal blocks that
     // and tells them a load is running.
-    QMessageBox msg_box(Dialogs::statusDialogParent());
-    msg_box.setWindowTitle(title);
-    msg_box.setText("Loading data ...");
-    msg_box.setStandardButtons(QMessageBox::NoButton);
-    msg_box.setWindowModality(Qt::ApplicationModal);
-    // do not steal os focus from other applications when popping up
-    msg_box.setAttribute(Qt::WA_ShowWithoutActivating, true);
-    msg_box.show();
-    QCoreApplication::processEvents(); // paint before the load busies the main thread
+    ProgressSettings wait_settings;
+    wait_settings.style = ProgressSettings::Style::WaitBox;
+    wait_settings.title = title.toStdString();
+    wait_settings.text  = "Loading data ...";
+
+    ProgressScope wait_box(view_manager_.appState(), wait_settings);
+
+    if (wait_box.hasUI())
+        QCoreApplication::processEvents(); // paint before the load busies the main thread
 
     ptime min_ts = Time::currentUTCTime() - minutes(view_manager_.appState().settings().max_live_data_age_cache);
 

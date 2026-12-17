@@ -78,6 +78,9 @@ void Report::clear()
 void Report::updateContents()
 {
     root_section_->updateContents(true);
+
+    //the report UI builds the shown sections again
+    emit contentsChangedSignal();
 }
 
 /**
@@ -352,9 +355,9 @@ void Report::setCurrentSection(const std::string& section_name, bool show_figure
  */
 std::shared_ptr<ResultReport::SectionContent> Report::loadContent(ResultReport::Section* section, 
                                                                   unsigned int content_id,
-                                                                  bool show_dialog) const
+                                                                  bool show_progress) const
 {
-    return result_->taskManager().loadContent(section, content_id, show_dialog);
+    return result_->taskManager().loadContent(section, content_id, show_progress);
 }
 
 }

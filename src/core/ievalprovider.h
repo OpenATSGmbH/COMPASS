@@ -22,23 +22,17 @@
 #include <set>
 #include <string>
 
-class QWidget;
-
 namespace dbContent
 {
 class VariableSet;
 }
 
-namespace Utils
-{
-class TimeWindowCollection;
-}
-
 /**
- * The evaluation functions that code below the evaluation layer uses, via COMPASS::evalProvider().
+ * The evaluation functions that code below the evaluation layer uses, via DBContentManager::evalProvider().
  * Implemented by EvaluationManager.
  * - read set variables, timestamp and target filter (DBContentManager, TargetModel)
- * - the evaluation dialogs of the target list
+ * - current standard and its requirements
+ * Notice: the evaluation dialogs of the target list are in IEvalUIProvider.
  */
 class IEvalProvider
 {
@@ -53,16 +47,4 @@ public:
 
     virtual bool hasCurrentStandard() const = 0;
     virtual std::set<std::string> currentRequirementNames() const = 0; // requirements of the current standard
-
-    // dialogs, return true if accepted (resp. changed)
-    virtual void editTargetFilter(dbContent::TargetModel& model, QWidget* parent) = 0;
-    virtual bool editTimestampConditions(QWidget* parent) = 0; // saves the conditions if changed
-    virtual bool editExcludedTimeWindows(const std::string& utns,
-                                         Utils::TimeWindowCollection& time_windows,
-                                         QWidget* parent) = 0;
-    virtual bool editExcludedRequirements(const std::string& utns,
-                                          std::set<std::string>& selected_requirements,
-                                          const std::set<std::string>& all_requirements,
-                                          std::string& comment,
-                                          QWidget* parent) = 0;
 };

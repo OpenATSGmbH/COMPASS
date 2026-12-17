@@ -116,19 +116,17 @@ public:
 
     Settings& settings() { return settings_; }
 
-    void showData(const TestConfig& test_config) const;
-    void runTest(const TestConfig& test_config) const;
+    QImage renderData(const TestConfig& test_config) const; // debug image of the labels, shown by the UI
+
+    // test/debug output rendering (also used by the label placement test of the geo view lab)
+    void computeScreenTransform(const TestConfig& test_config,
+                                const std::vector<TestLabel>& test_labels) const;
+    void renderTestFrame(QImage& img,
+                         const std::vector<TestLabel>& labels,
+                         const TestConfig& test_config) const;
 
 private:
     void revertPlacements();
-
-    void computeScreenTransform(const TestConfig& test_config, 
-                                const std::vector<TestLabel>& test_labels) const;
-    void runTest(const std::vector<TestLabel>& test_labels,
-                 const TestConfig& test_config) const;
-    void renderTestFrame(QImage& img, 
-                         const std::vector<TestLabel>& labels,
-                         const TestConfig& test_config) const;
 
     std::vector<Label>            labels_;
     std::map<std::string, size_t> label_map_;

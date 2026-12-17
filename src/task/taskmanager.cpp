@@ -16,9 +16,7 @@
  */
 
 #include "taskmanager.h"
-#include "taskresultswidget.h"
 
-#include "dialogs.h"
 #include "createartasassociationstask.h"
 #include "radarplotpositioncalculatortask.h"
 #include "viewpointsimporttask.h"
@@ -32,17 +30,15 @@
 #include "dbcontentmanager.h"
 #include "dbcontent/variable/reportvariable.h"
 #include "asynctask.h"
+#include "appuitask.h"
 
 #include "asteriximporttask.h"
-#include "asteriximporttaskwidget.h"
 
 #include "taskresult.h"
 #include "taskresultdb.h"
-#include "taskresultswidget.h"
 
 #include "section.h"
 #include "reportexport.h"
-#include "reportexportdialog.h"
 
 #include "evaluationtaskresult.h"
 #include "datasourceanalysistaskresult.h"
@@ -50,10 +46,7 @@
 #include "traced_assert.h"
 
 #include <QCoreApplication>
-#include <QApplication>
 #include <QThread>
-#include <QProgressDialog>
-#include <QMessageBox>
 
 //#include "boost/date_time/posix_time/posix_time.hpp"
 
@@ -85,10 +78,7 @@ TaskManager::TaskManager(nlohmann::json& config,
 
 /**
  */
-TaskManager::~TaskManager()
-{
-    widget_ = nullptr;
-}
+TaskManager::~TaskManager() = default;
 
 /**
  * Sets the peer managers, called by the composition root after all managers and the DB context manager were created.
@@ -165,14 +155,6 @@ ProjectionManager& TaskManager::projectionManager()
 {
     traced_assert(proj_man_);
     return *proj_man_;
-}
-
-/**
- */
-IMainWindow& TaskManager::mainWindow()
-{
-    traced_assert(main_window_);
-    return *main_window_;
 }
 
 /**
@@ -529,16 +511,6 @@ AnalyzeDataSourceTask* TaskManager::analyzeDataSourceTask(const std::string& ds_
     return nullptr;
 }
 
-/**
- */
-TaskResultsWidget* TaskManager::widget()
-{
-    if (!widget_)
-        widget_ =new TaskResultsWidget(*this);
-
-    traced_assert(widget_);
-    return widget_;
-}
 
 /**
  */
@@ -570,8 +542,7 @@ void TaskManager::beginTaskResultWriting(const std::string& name,
                                          task::TaskResultType type,
                                          bool clear_existing)
 {
-    if (widget_)
-        widget_->setDisabled(true);
+    emit resultsBusyChangedSignal(true);
 
     if (current_result_)
         logerr << "result id " << current_result_->id()
@@ -617,12 +588,11 @@ std::shared_ptr<ResultReport::Report>& TaskManager::currentReport()
 
 /**
  */
-void TaskManager::endTaskResultWriting(bool store_result, bool show_dialog)
+void TaskManager::endTaskResultWriting(bool store_result, bool show_progress)
 {
     loginf << "store_result " << store_result;
 
-    if (widget_)
-        widget_->setDisabled(false);
+    emit resultsBusyChangedSignal(false);
 
     traced_assert(current_result_);
 
@@ -652,7 +622,7 @@ void TaskManager::endTaskResultWriting(bool store_result, bool show_dialog)
         };
 
         AsyncFuncTask task(cb, "Save Result", "Saving result", false);
-        bool ok = show_dialog ? task.runAsyncDialog() : task.runAsync();
+        bool ok = show_progress ? app_ui::runTask(appState(), task) : task.runAsync();
 
         //@TODO
         if (!ok)
@@ -800,11 +770,15 @@ bool TaskManager::removeResult(const std::string& name,
 
 /**
  */
-ResultT<nlohmann::json> TaskManager::exportResult(const std::string& name, 
+/**
+ * Exports the result, announced by the report export signals (the UI shows the progress).
+ */
+ResultT<nlohmann::json> TaskManager::exportResult(const std::string& name,
                                                   ResultReport::ReportExportMode mode,
-                                                  bool no_interaction_mode,
-                                                  const boost::optional<std::string>& export_dir,
-                                                  const std::string& section)
+                                                  const std::string& export_dir,
+                                                  const std::string& filename,
+                                                  const std::string& section,
+                                                  bool interactive)
 {
     traced_assert(report_export_);
     traced_assert(hasResult(name));
@@ -812,16 +786,22 @@ ResultT<nlohmann::json> TaskManager::exportResult(const std::string& name,
     auto r = result(name);
     traced_assert(r);
 
-    ResultReport::ReportExportDialog dlg(*r,
-                                         *report_export_,
-                                         mode,
-                                         no_interaction_mode,
-                                         export_dir,
-                                         section,
-                                         Dialogs::statusDialogParent()); // centered over the main window
-    dlg.exec();
+    const std::string dir = export_dir.empty() ? report_export_->defaultExportDir(*r) : export_dir;
+    const std::string fn  = filename.empty() ? ResultReport::ReportExport::defaultReportFilename(*r, mode) : filename;
 
-    return dlg.result();
+    loginf << "report_dir " << dir << " report_name " << fn;
+
+    // a run without interaction has no comment (as the form of the former no-interaction dialog)
+    if (!interactive)
+        report_export_->settings().abstract.clear();
+
+    emit reportExportStartedSignal(name, mode, dir, section, interactive);
+
+    auto res = report_export_->exportReport(*r, mode, fn, dir + "/", section, interactive);
+
+    emit reportExportDoneSignal();
+
+    return res;
 }
 
 /**
@@ -840,8 +820,7 @@ void TaskManager::databaseOpenedSlot()
  */
 void TaskManager::databaseAboutToCloseSlot()
 {
-    if (widget_)
-        widget_->releaseReportDocument();
+    emit databaseAboutToCloseSignal();
 }
 
 /**
@@ -874,13 +853,13 @@ void TaskManager::unsetViewableDataConfig()
  */
 std::shared_ptr<ResultReport::SectionContent> TaskManager::loadContent(ResultReport::Section* section, 
                                                                        unsigned int content_id,
-                                                                       bool show_dialog) const
+                                                                       bool show_progress) const
 {
     ResultT<TaskResult::ContentPtr> result;
 
-    if (show_dialog)
+    if (show_progress)
     {
-        //run as async task with dialog
+        //run as async task with progress
         auto result_ptr = &result;
 
         auto cb = [ this, result_ptr, section, content_id ] (const AsyncTaskState&, AsyncTaskProgressWrapper&) 
@@ -890,7 +869,7 @@ std::shared_ptr<ResultReport::SectionContent> TaskManager::loadContent(ResultRep
         };
 
         AsyncFuncTask task(cb, "Loading", "Loading section content", false);
-        task.runAsyncDialog();
+        app_ui::runTask(app_state_, task);
     }
     else
     {
@@ -921,8 +900,7 @@ ResultT<nlohmann::json> TaskManager::loadResultContent(unsigned int result_id) c
 
     ResultT<nlohmann::json> result;
 
-    if (widget_)
-        widget_->setDisabled(true);
+    emit resultsBusyChangedSignal(true);
 
     auto result_ptr = &result;
 
@@ -933,10 +911,9 @@ ResultT<nlohmann::json> TaskManager::loadResultContent(unsigned int result_id) c
     };
 
     AsyncFuncTask task(cb, "Loading", "Loading report content", false);
-    task.runAsyncDialog();
+    app_ui::runTask(app_state_, task);
 
-    if (widget_)
-        widget_->setDisabled(false);
+    emit resultsBusyChangedSignal(false);
 
     return result;
 }
@@ -1022,22 +999,20 @@ void TaskManager::updateReportContents()
  */
 void TaskManager::storeBackupSection()
 {
-    if (widget_)
-        widget_->storeBackupSection();
+    emit storeBackupSectionSignal();
 }
 
 /**
  */
 void TaskManager::restoreBackupSection()
 {
-    if (widget_)
-        widget_->restoreBackupSection();
+    emit restoreBackupSectionSignal();
 }
 
 /**
  */
 void TaskManager::selectResultID(const std::string& id, bool show_figure)
 {
-    widget()->selectID(id, show_figure);
+    emit selectResultIDSignal(id, show_figure);
 }
 

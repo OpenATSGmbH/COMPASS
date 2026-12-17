@@ -27,10 +27,12 @@
 #include "logger.h"
 #include "taskmanager.h"
 #include "asynctask.h"
+#include "asynctaskdialog.h"
 #include "dialogs.h"
 #include "dbinterface.h"
 #include "reportdefs.h"
 #include "report/reportexport.h"
+#include "report/reportexportdialog.h"
 #include "license/licensemanager.h"
 #include "license/license.h"
 
@@ -186,6 +188,18 @@ TaskResultsWidget::TaskResultsWidget(TaskManager& task_man)
             this, &TaskResultsWidget::updateResultsSlot);
     connect (&task_man, &TaskManager::taskResultHeaderChangedSignal,
             this, &TaskResultsWidget::resultHeaderChanged);
+
+    // the task manager announces what it did with the widget directly before (it does not know the widget)
+    connect (&task_man, &TaskManager::resultsBusyChangedSignal,
+            this, &TaskResultsWidget::setDisabled);
+    connect (&task_man, &TaskManager::databaseAboutToCloseSignal,
+            this, &TaskResultsWidget::releaseReportDocument);
+    connect (&task_man, &TaskManager::storeBackupSectionSignal,
+            this, &TaskResultsWidget::storeBackupSection);
+    connect (&task_man, &TaskManager::restoreBackupSectionSignal,
+            this, &TaskResultsWidget::restoreBackupSection);
+    connect (&task_man, &TaskManager::selectResultIDSignal,
+            this, &TaskResultsWidget::selectID);
 }
 
 /**
@@ -469,7 +483,7 @@ void TaskResultsWidget::removeCurrentResult()
     };
 
     AsyncFuncTask task(cb, "Remove Report", "Removing report", false);
-    task.runAsyncDialog(true, this);
+    AsyncTaskDialog::run(task, true, this);
 
     std::string selection_name = new_index >= 0 ? report_combo_->itemText(new_index).toStdString() : "";
 
@@ -483,7 +497,27 @@ void TaskResultsWidget::exportCurrentResult(ResultReport::ReportExportMode mode)
     auto name = report_combo_->currentText().toStdString();
     traced_assert(task_man_.hasResult(name));
 
-    task_man_.exportResult(name, mode);
+    auto result = task_man_.result(name);
+    traced_assert(result);
+
+    // first the dialog, then the export: the dialog stays open as the progress display
+    ResultReport::ReportExportDialog dlg(*result,
+                                         task_man_.reportExport(),
+                                         mode,
+                                         false,
+                                         boost::optional<std::string>(),
+                                         std::string(),
+                                         Dialogs::statusDialogParent()); // centered over the main window
+
+    auto runExport = [ & ] (const std::string& dir, const std::string& filename)
+    {
+        auto res = task_man_.exportResult(name, mode, dir, filename, std::string(), true);
+        dlg.exportDone(res);
+    };
+
+    connect(&dlg, &ResultReport::ReportExportDialog::exportRequestedSignal, &dlg, runExport);
+
+    dlg.exec();
 }
 
 /**
