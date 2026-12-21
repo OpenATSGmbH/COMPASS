@@ -37,8 +37,9 @@
 #include <QSpinBox>
 #include <QFileDialog>
 #include <QMessageBox>
-#include <QTimer>
 #include <QApplication>
+#include <QDesktopServices>
+#include <QUrl>
 
 #include <boost/filesystem.hpp>
 
@@ -76,25 +77,10 @@ ReportExportDialog::ReportExportDialog(TaskResult& task_result,
     configureUI(export_dir);
 
     connect(&report_export, &ReportExport::progressChanged, this, &ReportExportDialog::updateProgress);
-}
 
-/**
- * Bug: On Linux, Qt fires showEvent not only on the initial dialog show, but
- * also when the window manager re-exposes the window (e.g. switching back to
- * this virtual desktop). Without the guard, exportReport() would be called
- * again mid-export - resetting the progress bar to 0 and starting a second
- * export on top of the running one, making it appear as if the export
- * "restarted from scratch" every time the user switched desktops.
- *
- * Fix: export_triggered_ ensures the auto-export fires exactly once.
- */
-void ReportExportDialog::showEvent(QShowEvent *event)
-{
-    if (no_interaction_mode_ && !export_triggered_)
-    {
-        export_triggered_ = true;
-        QTimer::singleShot(10, this, &ReportExportDialog::exportReport);
-    }
+    // display-only: the export is run by the host, the dialog shows it as during an export
+    if (no_interaction_mode_)
+        setExporting(true);
 }
 
 /**
@@ -256,31 +242,9 @@ void ReportExportDialog::createUI()
  */
 void ReportExportDialog::configureUI(const boost::optional<std::string>& export_dir)
 {
-    auto result_name   = task_result_.name();
-    
-    std::string report_dir;
-    auto report_name = Utils::Files::normalizeFilename(result_name, false) + 
-                       reportExportMode2Extension(export_mode_);
+    auto report_name = ReportExport::defaultReportFilename(task_result_, export_mode_);
+    auto report_dir  = export_dir ? *export_dir : report_export_.defaultExportDir(task_result_);
 
-    //auto exp_folder = reportExportMode2Folder(export_mode_);
-    //traced_assert(!exp_folder.empty());
-
-    if (export_dir)
-        report_dir = *export_dir;
-    else
-    {
-        auto db_fn = report_export_.appState().lastDbFilename();
-        auto db_dir = Utils::Files::getDirectoryFromPath(db_fn);
-        // auto db_dir     = export_dir.has_value() ? export_dir.value() :
-        // Utils::Files::getDirectoryFromPath(db_fn);
-        //auto base_name = boost::filesystem::path(db_fn).stem().string();
-
-        report_dir = (boost::filesystem::path(db_dir) / boost::filesystem::path(Utils::Files::normalizeFilename(result_name, false))).string();
-
-        loginf << "db_fn " << db_fn << " db_dir " << db_dir
-            << " result_name " << result_name << " report_dir " << report_dir;
-    }
-    
     loginf << "report_dir " << report_dir << " report_name " << report_name;
 
     base_dir_edit_->setText(QString::fromStdString(report_dir));
@@ -343,6 +307,10 @@ void ReportExportDialog::checkExport()
 
 /**
  */
+/**
+ * "Export" in form mode: stores the settings and asks the host to run the export.
+ * Notice: the host passes the result to exportDone().
+ */
 void ReportExportDialog::exportReport()
 {
     writeSettings();
@@ -350,33 +318,55 @@ void ReportExportDialog::exportReport()
     progress_bar_->setValue(0);
     status_label_->setText("");
 
-    export_button_->setEnabled(false);
-    cancel_button_->setEnabled(false);
-    config_widget_->setEnabled(false);
+    setExporting(true);
 
-    auto dir = base_dir_edit_->text().toStdString() + "/";
+    auto dir = base_dir_edit_->text().toStdString();
     auto fn  = report_name_edit_->text().toStdString();
 
     QApplication::processEvents();
 
-    export_result_ = report_export_.exportReport(task_result_, export_mode_, fn, dir, section_, !no_interaction_mode_);
+    emit exportRequestedSignal(dir, fn);
+}
 
+/**
+ * Shows the outcome of an export run from this dialog: opens the created file and closes, or
+ * shows the error and stays open.
+ */
+void ReportExportDialog::exportDone(const ResultT<nlohmann::json>& result)
+{
     QApplication::processEvents();
 
-    if (!export_result_.ok())
+    if (!result.ok())
     {
-        logerr << export_result_.error();
+        logerr << result.error();
 
         progress_bar_->setValue(0);
         status_label_->setText("Exporting report failed");
     }
+    else if (report_export_.settings().open_created_file &&
+             !report_export_.createdFile().empty())
+    {
+        const std::string& fullpath = report_export_.createdFile();
 
-    export_button_->setEnabled(true);
-    cancel_button_->setEnabled(true);
-    config_widget_->setEnabled(true);
+        loginf << "opening '" << fullpath << "'";
 
-    if (export_result_.ok() || no_interaction_mode_)
+        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(fullpath))))
+            logerr << "could not open created file";
+    }
+
+    setExporting(false);
+
+    if (result.ok())
         accept();
+}
+
+/**
+ */
+void ReportExportDialog::setExporting(bool exporting)
+{
+    export_button_->setEnabled(!exporting);
+    cancel_button_->setEnabled(!exporting);
+    config_widget_->setEnabled(!exporting);
 }
 
 /**

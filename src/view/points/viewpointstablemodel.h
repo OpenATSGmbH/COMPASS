@@ -20,6 +20,7 @@
 #include "compass_view_export.h"
 
 #include "viewpoint.h"
+#include "result.h"
 
 #include <QAbstractItemModel>
 #include <QIcon>
@@ -54,6 +55,7 @@ class COMPASS_VIEW_API ViewPointsTableModel : public QAbstractItemModel
 signals:
     void typesChangedSignal(QStringList types);
     void statusesChangedSignal(QStringList types);
+    void tableColumnsChangedSignal(); // columns added by a new view point (outside of a model reset)
 
 public:
     ViewPointsTableModel(ViewManager& view_manager);
@@ -86,7 +88,7 @@ public:
     void printViewPoints();
     //void saveViewPoints();
 
-    void exportViewPoints (const std::string& filename);
+    ResultT<size_t> exportViewPoints (const std::string& filename); // number of exported view points
 
     //void update();
     unsigned int getIdOf (const QModelIndex& index);

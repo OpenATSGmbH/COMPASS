@@ -29,6 +29,9 @@ class CompassRoot;
 class Client : public QApplication
 {
 public:
+    static const int ExitCodeError       = -1; // startup error
+    static const int ExitCodeStrayWindow = 10; // headless: a window was shown, which would wait for a user
+
     Client(int& argc,
            char** argv,
            const AppHooks& app_hooks);
@@ -37,9 +40,10 @@ public:
     virtual bool notify(QObject* receiver, QEvent* event);
 
     bool quitRequested() const;
+    int exitCode() const { return exit_code_; } // exit code if quit is requested
     bool stallWatchdogRequested() const { return stall_watchdog_; }
 
-    bool run ();
+    int run();
 
     COMPASS& compass();
 
@@ -56,6 +60,9 @@ private:
 
     std::string system_install_path_;
     bool quit_requested_{false};
+    int  exit_code_ {0};
+
+    bool headless_ {false}; // no main window and no views, no display needed
 
     bool home_subdir_deletion_wanted_{false};
     bool config_and_data_copy_wanted_{false};
@@ -133,6 +140,7 @@ private:
     bool do_throw_ {false};
     bool do_numerical_crash_ {false};
     bool do_segfault_ {false};
+    bool do_stray_window_ {false};
     bool do_sensor_status_hack_ {false};
     bool stall_watchdog_ {false};
 
@@ -143,4 +151,6 @@ private:
 
     void deleteCompleteHomeSubDir();
     void copyConfigurationAndData();
+
+    [[noreturn]] void strayWindowShown(QWidget* window);
 };

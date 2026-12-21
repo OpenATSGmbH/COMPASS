@@ -16,7 +16,6 @@
  */
 
 #include "evaluationresultsgenerator.h"
-#include "dialogs.h"
 #include "evaluationmanager.h"
 #include "evaluationcalculator.h"
 #include "evaluationdata.h"
@@ -35,6 +34,7 @@
 #include "dbcontentmanager.h"
 #include "dbinterface.h"
 #include "appstate.h"
+#include "appui.h"
 
 #include "itaskprovider.h"
 #include "taskresult.h"
@@ -48,11 +48,8 @@
 #include "sectorlayer.h"
 #include "async.h"
 
-#include <QProgressDialog>
-#include <QApplication>
+#include <QCoreApplication>
 #include <QThread>
-#include <QLabel>
-#include <QMessageBox>
 
 #include "tbbhack.h"
 
@@ -122,21 +119,15 @@ void EvaluationResultsGenerator::evaluate(EvaluationStandard& standard,
         }
     }
 
-    QProgressDialog postprocess_dialog ("", "", 0, num_req_evals, Dialogs::statusDialogParent());
-    postprocess_dialog.setWindowTitle("Evaluating");
-    postprocess_dialog.setObjectName("evaluation_progress_dialog");
-    postprocess_dialog.setCancelButton(nullptr);
-    postprocess_dialog.setWindowModality(Qt::ApplicationModal);
-    // do not steal os focus from other applications when popping up
-    postprocess_dialog.setAttribute(Qt::WA_ShowWithoutActivating, true);
+    ProgressSettings progress_settings;
+    progress_settings.title             = "Evaluating";
+    progress_settings.steps             = (int)num_req_evals;
+    progress_settings.text_left_aligned = true;
 
-    QLabel* progress_label = new QLabel("", &postprocess_dialog);
-    progress_label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    postprocess_dialog.setLabel(progress_label);
+    ProgressScope progress(calculator_.manager().appState(), progress_settings);
 
-    postprocess_dialog.show();
-
-    QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
+    // wait cursor until the end, after the progress display closed
+    BusyScope busy(calculator_.manager().appState());
 
     clear();
 
@@ -268,10 +259,9 @@ void EvaluationResultsGenerator::evaluate(EvaluationStandard& standard,
 
                 unsigned int tmp_done_cnt;
 
-                postprocess_dialog.setLabelText(
-                            ("Sector Layer "+sector_layer_name
-                             +":\n Requirement: "+req_group_it->name()+":\n    "+req_cfg_it->name()+"\n\n\n").c_str());
-                postprocess_dialog.setValue(eval_cnt);
+                progress.setText("Sector Layer "+sector_layer_name
+                                 +":\n Requirement: "+req_group_it->name()+":\n    "+req_cfg_it->name()+"\n\n\n");
+                progress.setValue(eval_cnt);
 
                 Async::waitAndProcessEventsFor(50);
 
@@ -301,14 +291,13 @@ void EvaluationResultsGenerator::evaluate(EvaluationStandard& standard,
                         time_per_eval = elapsed_time_s/(double)(eval_cnt+tmp_done_cnt);
                         remaining_time_s = (double)(num_req_evals-eval_cnt-tmp_done_cnt)*time_per_eval;
 
-                        postprocess_dialog.setLabelText(
-                                    ("Sector Layer "+sector_layer_name
-                                     +":\n  "+req_group_it->name()+":\n    "+req_cfg_it->name()
-                                     +"\n\nElapsed: "+String::timeStringFromDouble(elapsed_time_s, false)
-                                     +"\nRemaining: "+String::timeStringFromDouble(remaining_time_s, false)
-                                     +" (estimated)").c_str());
+                        progress.setText("Sector Layer "+sector_layer_name
+                                         +":\n  "+req_group_it->name()+":\n    "+req_cfg_it->name()
+                                         +"\n\nElapsed: "+String::timeStringFromDouble(elapsed_time_s, false)
+                                         +"\nRemaining: "+String::timeStringFromDouble(remaining_time_s, false)
+                                         +" (estimated)");
 
-                        postprocess_dialog.setValue(eval_cnt+tmp_done_cnt);
+                        progress.setValue(eval_cnt+tmp_done_cnt);
 
                         Async::waitAndProcessEventsFor(50);
                     }
@@ -322,7 +311,7 @@ void EvaluationResultsGenerator::evaluate(EvaluationStandard& standard,
 
                 pending_future.get();
 
-                postprocess_dialog.setLabelText(("Sector Layer "+sector_layer_name+":\nAggregating results").c_str());
+                progress.setText("Sector Layer "+sector_layer_name+":\nAggregating results");
 
                 for (auto& result_it : results)
                 {
@@ -410,7 +399,7 @@ void EvaluationResultsGenerator::evaluate(EvaluationStandard& standard,
         }
     }
 
-    postprocess_dialog.close();
+    progress.finish();
 
     //viewables are up-to-date => do not reset them
     updateToChanges(false, update_report);
@@ -432,8 +421,6 @@ void EvaluationResultsGenerator::evaluate(EvaluationStandard& standard,
     //generateResultsReportGUI();
 
     loginf << "done " << String::timeStringFromDouble(elapsed_time_s, true);
-
-    QApplication::restoreOverrideCursor();
 }
 
 /**
@@ -494,16 +481,12 @@ void EvaluationResultsGenerator::generateResultsReportGUI()
 
     loading_start_time = boost::posix_time::microsec_clock::local_time();
 
-    QProgressDialog dlg(Dialogs::statusDialogParent());
-    dlg.setWindowTitle("Updating Results");
-    dlg.setLabelText( "Please wait...");
-    dlg.setRange(0, 0);
-    dlg.setCancelButton(nullptr);
-    dlg.setWindowModality(Qt::ApplicationModal);
-    dlg.setMinimumWidth(500);
-    // do not steal os focus from other applications when popping up
-    dlg.setAttribute(Qt::WA_ShowWithoutActivating, true);
-    dlg.show();
+    ProgressSettings progress_settings;
+    progress_settings.title     = "Updating Results";
+    progress_settings.text      = "Please wait...";
+    progress_settings.min_width = 500;
+
+    ProgressScope progress(calculator_.manager().appState(), progress_settings);
 
     auto& task_manager = calculator_.manager().taskProvider();
 
@@ -629,7 +612,7 @@ void EvaluationResultsGenerator::generateResultsReportGUI()
     boost::posix_time::time_duration diff = loading_stop_time - loading_start_time;
     load_time = diff.total_milliseconds() / 1000.0;
 
-    dlg.close();
+    progress.finish();
 
     loginf << "done "
            << String::timeStringFromDouble(load_time, true);

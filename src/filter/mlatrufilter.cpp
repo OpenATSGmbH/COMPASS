@@ -221,8 +221,7 @@ DBFilterWidget* MLATRUFilter::createWidget()
 
 void MLATRUFilter::reset()
 {
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 void MLATRUFilter::saveViewPointConditions (nlohmann::json& filters)
@@ -252,8 +251,7 @@ void MLATRUFilter::loadViewPointConditions (const nlohmann::json& filters)
     else
         match_all_ = false;
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 std::string MLATRUFilter::rus() const

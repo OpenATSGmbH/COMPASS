@@ -21,6 +21,7 @@ target_sources(compass_task
         "${CMAKE_CURRENT_LIST_DIR}/taskresultswidget.h"
     PRIVATE
         "${CMAKE_CURRENT_LIST_DIR}/taskmanager.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/task.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/taskresultswidget.cpp"
 )
 

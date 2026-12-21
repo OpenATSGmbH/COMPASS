@@ -28,9 +28,6 @@
 //#include "viewpoint.h"
 #include "global.h"
 
-#include <QMessageBox>
-
-
 #include <algorithm>
 #include "traced_assert.h"
 

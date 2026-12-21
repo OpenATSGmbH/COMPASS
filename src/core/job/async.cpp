@@ -16,7 +16,7 @@
  */
 
 #include "async.h"
-#include "dialogs.h"
+#include "appui.h"
 #include "stringconv.h"
 #include "logger.h"
 #include "traced_assert.h"
@@ -27,9 +27,8 @@
 
 #include "tbbhack.h"
 
-#include <QProgressDialog>
-#include <QLabel>
-#include <QApplication>
+#include <QCoreApplication>
+#include <QEventLoop>
 #include <QTimer>
 #include <QThread>
 
@@ -39,8 +38,8 @@ namespace Async
 {
 
 /**
- * Executes the given task asynchronously and shows a dialog with progress information
- * until the task has finished.
+ * Executes the given task asynchronously and shows the progress (installed UI) until the task
+ * has finished, waiting in a local event loop.
  * @param task Task to execute, should return success as bool
  * @param done_cb Callback yielding the number of subtasks finished
  * @param steps Number of subtasks to finish inside 'task'
@@ -48,8 +47,9 @@ namespace Async
  * @param wait_msg Optional message to display in the progress dialog
  * @return True if the task has finished successfully, false otherwise
 */
-bool waitDialogAsync(const std::function<bool()>& task,
-                     const std::function<int()>& done_cb, 
+bool waitDialogAsync(AppState& app_state,
+                     const std::function<bool()>& task,
+                     const std::function<int()>& done_cb,
                      int steps,
                      const std::string& task_name,
                      const std::string& wait_msg)
@@ -63,16 +63,12 @@ bool waitDialogAsync(const std::function<bool()>& task,
 
     start_time = boost::posix_time::microsec_clock::local_time();
 
-    QProgressDialog dialog("", "", 0, steps, Dialogs::statusDialogParent());
-    dialog.setWindowTitle(QString::fromStdString(task_name));
-    dialog.setCancelButton(nullptr);
-    dialog.setWindowModality(Qt::ApplicationModal);
-    // do not steal os focus from other applications when popping up
-    dialog.setAttribute(Qt::WA_ShowWithoutActivating, true);
+    ProgressSettings settings;
+    settings.title             = task_name;
+    settings.steps             = steps;
+    settings.text_left_aligned = true;
 
-    QLabel* progress_label = new QLabel("", &dialog);
-    progress_label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    dialog.setLabel(progress_label);
+    ProgressScope progress(app_state, settings);
 
     boost::posix_time::time_duration time_diff;
     double elapsed_time_s;
@@ -99,7 +95,7 @@ bool waitDialogAsync(const std::function<bool()>& task,
 
     std::future<bool> pending_future = std::async(std::launch::async, outer_task);
 
-    dialog.setValue(0);
+    progress.setValue(0);
 
     boost::posix_time::ptime last_elapsed_time = boost::posix_time::microsec_clock::local_time();
     elapsed_time = boost::posix_time::microsec_clock::local_time();
@@ -108,6 +104,8 @@ bool waitDialogAsync(const std::function<bool()>& task,
     boost::posix_time::time_duration tmp_time_diff;
     double tmp_elapsed_time_s;
 
+    QEventLoop loop;
+
     QTimer t;
     t.setInterval(200);
 
@@ -115,9 +113,9 @@ bool waitDialogAsync(const std::function<bool()>& task,
     {
         if (all_done)
         {
-            //stop updates and close dialog
+            //stop updates and end waiting
             t.stop();
-            dialog.accept();
+            loop.quit();
             return;
         }
 
@@ -152,8 +150,8 @@ bool waitDialogAsync(const std::function<bool()>& task,
                        "Remaining: "+String::timeStringFromDouble(remaining_time_s, false) + " (estimated)";
             }
 
-            dialog.setLabelText(msg.c_str());
-            dialog.setValue(done);
+            progress.setText(msg);
+            progress.setValue(done);
 
             last_done         = done;
             last_elapsed_time = elapsed_time;
@@ -162,8 +160,10 @@ bool waitDialogAsync(const std::function<bool()>& task,
 
     QObject::connect(&t, &QTimer::timeout, update_cb);
 
-    t.start();     //start update callbacks
-    dialog.exec(); //show dialog blocking
+    t.start();   //start update callbacks
+    loop.exec(); //wait, the progress display is modal in the UI
+
+    progress.finish();
 
     //wait for future to end (just for safety)
     pending_future.wait();
@@ -179,7 +179,8 @@ bool waitDialogAsync(const std::function<bool()>& task,
  * @param wait_msg Optional message to display in the progress dialog
  * @return True if the task has finished successfully, false otherwise
 */
-bool waitDialogAsync(const std::function<bool()>& task,
+bool waitDialogAsync(AppState& app_state,
+                     const std::function<bool()>& task,
                      const std::string& task_name,
                      const std::string& wait_msg)
 {
@@ -199,7 +200,7 @@ bool waitDialogAsync(const std::function<bool()>& task,
         return (done ? 1 : 0);
     };
 
-    return waitDialogAsync(outer_task, done_cb, 1, task_name, wait_msg);
+    return waitDialogAsync(app_state, outer_task, done_cb, 1, task_name, wait_msg);
 }
 
 /**
@@ -211,7 +212,8 @@ bool waitDialogAsync(const std::function<bool()>& task,
  * @param wait_msg Optional message to display in the progress dialog
  * @return True if the task has finished successfully, false otherwise
 */
-bool waitDialogAsyncArray(const std::function<bool(int)>& task,
+bool waitDialogAsyncArray(AppState& app_state,
+                          const std::function<bool(int)>& task,
                           int steps,
                           const std::string& task_name,
                           const std::string& wait_msg)
@@ -244,7 +246,7 @@ bool waitDialogAsyncArray(const std::function<bool(int)>& task,
         return done;
     };
 
-    return waitDialogAsync(mt_task, done_cb, steps, task_name, wait_msg);
+    return waitDialogAsync(app_state, mt_task, done_cb, steps, task_name, wait_msg);
 }
 
 void pumpUntil(const std::function<bool()>& done, bool process_user_input, unsigned int sleep_msecs)

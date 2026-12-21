@@ -19,10 +19,13 @@
 
 #include "toolboxwidget.h"
 
+#include <map>
 #include <memory>
 
 class FilterManager;
 class FilterGeneratorDialog;
+class DBFilter;
+class DBFilterWidget;
 
 class QVBoxLayout;
 class QCheckBox;
@@ -75,9 +78,13 @@ protected:
 
     void syncFilterLayouts();
 
+    DBFilterWidget* filterWidget(DBFilter& filter);
+
     FilterManager& filter_manager_;
 
     QCheckBox*   filters_check_    {nullptr};
     QVBoxLayout* ds_filter_layout_ {nullptr};
     QScrollArea* scroll_area_      {nullptr};
+
+    std::map<DBFilter*, DBFilterWidget*> filter_widgets_; // created by the filters, owned here (qt)
 };

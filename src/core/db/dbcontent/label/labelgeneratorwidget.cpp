@@ -18,6 +18,7 @@
 #include "dbcontent/label/labelgeneratorwidget.h"
 #include "dbcontent/label/labelgenerator.h"
 #include "dbcontent/label/labeldswidget.h"
+#include "dbcontent/label/labelcontentdialog.h"
 #include "dbcontentmanager.h"
 #include "dbcontent.h"
 #include "appstate.h"
@@ -348,7 +349,11 @@ void LabelGeneratorWidget::editDBContentSlot()
 
     loginf << "dbcontent " << dbcontent_name;
 
-    label_generator_.editLabelContents(dbcontent_name);
+    // created on demand and modal (no second one can be opened meanwhile), applied on "Done"
+    LabelContentDialog dialog(dbcontent_name, label_generator_);
+
+    if (dialog.exec() == QDialog::Accepted)
+        label_generator_.labelConfig(dialog.labelConfig());
 }
 
 void LabelGeneratorWidget::toggleUseUTNSlot()

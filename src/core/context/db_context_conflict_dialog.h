@@ -17,14 +17,14 @@
 
 #pragma once
 
+#include "db_context_diff.h"
+
 #include <QDialog>
 
 class QLabel;
 
 namespace context
 {
-
-class DBContextDiff;
 
 /**
  * Shown on DB open when the Configuration and Database context differ.
@@ -38,8 +38,6 @@ class DBContextConflictDialog : public QDialog
     Q_OBJECT
 
 public:
-    enum Resolution { UseFile, UseDatabase, Merge };
-
     explicit DBContextConflictDialog(const std::string& context_name,
                                      const DBContextDiff& diff,
                                      const std::string& config_modified,
@@ -47,7 +45,7 @@ public:
                                      bool db_has_sensor_data,
                                      QWidget* parent = nullptr);
 
-    Resolution resolution() const { return resolution_; }
+    ContextConflictResolution resolution() const { return resolution_; }
 
 protected:
     void reject() override {} // prevent closing via Escape
@@ -58,7 +56,7 @@ private slots:
     void mergeSlot();
 
 private:
-    Resolution resolution_{UseFile};
+    ContextConflictResolution resolution_{ContextConflictResolution::UseFile};
 };
 
 } // namespace context

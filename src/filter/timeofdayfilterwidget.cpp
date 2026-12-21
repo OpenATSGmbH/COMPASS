@@ -26,7 +26,6 @@
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
-#include <QLineEdit>
 #include <QPushButton>
 #include <QTime>
 #include <QWidget>
@@ -79,9 +78,6 @@ TimeOfDayFilterWidget::TimeOfDayFilterWidget(DBFilter& filter)
     addNameValuePair("Step", step_widget);
 
     updateButtons();
-
-    for (const auto& cond : filter_.getConditions())
-        connect(cond->getEdit(), &QLineEdit::textChanged, this, [this](const QString&) { updateButtons(); });
 }
 
 TimeOfDayFilterWidget::~TimeOfDayFilterWidget() = default;
@@ -89,6 +85,13 @@ TimeOfDayFilterWidget::~TimeOfDayFilterWidget() = default;
 void TimeOfDayFilterWidget::update()
 {
     DBFilterWidget::update();
+    updateButtons();
+}
+
+/**
+ */
+void TimeOfDayFilterWidget::conditionChanged()
+{
     updateButtons();
 }
 

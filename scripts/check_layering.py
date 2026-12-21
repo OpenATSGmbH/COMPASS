@@ -139,6 +139,7 @@ CORE_RULES = [
     ("latex/",        "base"),
     ("net/",          "base"),
     ("config/",       "base"),
+    ("ui/",           "base"),       # UI interface for data code (IAppUI) and its helpers, not widgets
     ("rtcommand/",    "rtcommand"),
     ("test/",         "rtcommand"),
     ("gui/",          "gui"),

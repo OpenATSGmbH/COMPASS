@@ -18,7 +18,6 @@
 #pragma once
 
 #include <cstdint>
-#include <QMenu>
 #include <QObject>
 
 #include "configurable.h"
@@ -28,6 +27,7 @@ class MainLoadWidget;
 class View;
 class ViewDeck;
 class ViewManager;
+class ViewDeckManager;
 class QHBoxLayout;
 class QPushButton;
 class QWidget;
@@ -48,13 +48,14 @@ class ViewContainer : public QObject, public Configurable
     // views by class name, display name shown in the add view menus; further views are added by their libraries
     DECLARE_SUBCONFIGURABLE_FACTORY(viewFactory, View, ViewContainer, None)
 
-    ViewContainer(nlohmann::json& config, ViewManager& view_manager,
+    ViewContainer(nlohmann::json& config, ViewManager& view_manager, ViewDeckManager& deck_manager,
                   Configurable* parent, ViewDeck* view_deck, int window_cnt);
     virtual ~ViewContainer();
 
     const std::vector<std::unique_ptr<View>>& getViews() const;
 
     ViewManager& viewManager() { return view_manager_; }
+    ViewDeckManager& deckManager() { return deck_manager_; } // view registry
 
     virtual std::string getWindowName();
     //static unsigned int getViewCount() { return view_count_; }
@@ -78,7 +79,8 @@ class ViewContainer : public QObject, public Configurable
     std::uint64_t created() const { return creation_index_; }
 
   protected:
-    ViewManager& view_manager_;
+    ViewManager&     view_manager_;
+    ViewDeckManager& deck_manager_;
 
     ViewDeck* view_deck_{nullptr};
 

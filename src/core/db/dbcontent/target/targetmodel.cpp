@@ -22,10 +22,7 @@
 #include "logger.h"
 #include "files.h"
 
-#include <QApplication>
 #include <QThread>
-#include <QProgressDialog>
-#include <QLabel>
 
 using namespace std;
 using namespace Utils;

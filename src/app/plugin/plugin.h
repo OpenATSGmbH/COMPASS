@@ -17,13 +17,14 @@
 
 #pragma once
 
+#include "plugin/debugmenuentry.h"
+
 #include <string>
 #include <vector>
 
 #include <QtGlobal>
 
 class CompassRoot;
-class QMenu;
 
 namespace rtcommand
 {
@@ -49,8 +50,8 @@ public:
     virtual void initCommands(rtcommand::RTCommandRegistry& registry, CompassRoot& root) {}
     /// when the UI is set up, before the view containers are created: views, widgets, menus
     virtual void initUI(CompassRoot& root) {}
-    /// when the Debug menu is created: debug entries, e.g. the plugin's test lab
-    virtual void addDebugMenuEntries(QMenu* menu) {}
+    /// when the Debug menu is created: debug entries, e.g. the plugin's test lab (the menu is built by MainWindow)
+    virtual DebugMenuEntries debugMenuEntries() { return {}; }
     /// during the shutdown sequence, while the managers still exist
     virtual void shutdown() {}
 };

@@ -24,7 +24,7 @@
 
 class CompassRoot;
 
-namespace main_window
+namespace app_commands
 {
 extern void init_commands(rtcommand::RTCommandRegistry& registry, CompassRoot& root);
 

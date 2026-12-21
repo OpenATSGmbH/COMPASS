@@ -21,6 +21,8 @@
 #include "configuration.h"
 #include "json.hpp"
 
+#include <map>
+
 using nlohmann::json;
 
 namespace
@@ -102,6 +104,57 @@ public:
     std::vector<TestConfigurable*> owned_children_;
 };
 
+/**
+ * Test Configurable whose children are UI parts, created only in initUI() (as the view containers of
+ * the ViewManager, created when the view UI is installed). Without initUI() (headless) its sub-config
+ * entries stay stored and are never created.
+ */
+class TestUIHostConfigurable : public Configurable
+{
+public:
+    TestUIHostConfigurable(nlohmann::json& config, Configurable* parent = nullptr)
+        : Configurable(config, parent)
+    {
+        registerParameter("enabled", &enabled_, true);
+    }
+
+    ~TestUIHostConfigurable() override
+    {
+        for (auto* child : owned_children_)
+            delete child;
+    }
+
+    void initUI() { createSubConfigurables(); }
+
+    GenerateResult generateSubConfigurable_impl(nlohmann::json& child_json) override
+    {
+        auto* child = new TestParentConfigurable(child_json, this);
+        owned_children_.push_back(child);
+        return GenerateResult::Generated;
+    }
+
+    void checkSubConfigurables() override {}
+
+    bool enabled_{true};
+    std::vector<TestParentConfigurable*> owned_children_;
+};
+
+/**
+ * The sub-config entries of a config json, by class and instance name (their order is not kept on save).
+ */
+static std::map<std::pair<std::string, std::string>, json> subConfigEntries(const json& cfg)
+{
+    std::map<std::pair<std::string, std::string>, json> entries;
+
+    if (!cfg.contains(Configuration::SubConfigSection))
+        return entries;
+
+    for (const auto& entry : cfg[ Configuration::SubConfigSection ])
+        entries[ { Configuration::getClassName(entry), Configuration::getInstanceName(entry) } ] = entry;
+
+    return entries;
+}
+
 } // anonymous namespace
 
 TEST_CASE("Configurable construction", "[configurable]")
@@ -174,6 +227,65 @@ TEST_CASE("Configuration write-back", "[configurable]")
         // Default-constructed Configurable is not json-backed
         Configurable c;
         c.writeBackConfig(); // should not crash
+    }
+}
+
+TEST_CASE("Configuration write-back of sub-configs never created", "[configurable]")
+{
+    // UI host with two containers, one of them with two views of its own
+    auto makeChild = [ ] (const std::string& instance_name, double threshold)
+    {
+        return makeConfig("TestConfigurable", instance_name, {{"threshold", threshold}, {"name", instance_name}});
+    };
+
+    json container0 = makeConfig("TestParent", "Container0", {{"enabled", true}});
+    container0[ Configuration::SubConfigSection ] = json::array({ makeChild("View0", 1.0), makeChild("View1", 2.0) });
+
+    json container1 = makeConfig("TestParent", "Container1", {{"enabled", false}});
+
+    json cfg = makeConfig("TestUIHost", "UIHost0", {{"enabled", true}});
+    cfg[ Configuration::SubConfigSection ] = json::array({ container0, container1 });
+
+    const auto org_entries = subConfigEntries(cfg);
+    REQUIRE(org_entries.size() == 2);
+
+    SECTION("without the UI the entries are written back unchanged")
+    {
+        TestUIHostConfigurable host(cfg);
+
+        host.enabled_ = false;
+        host.writeBackConfigRecursive();
+
+        REQUIRE(host.owned_children_.empty());
+        REQUIRE(cfg[ Configuration::ParameterSection ][ "enabled" ] == false);
+        REQUIRE(subConfigEntries(cfg) == org_entries);
+    }
+
+    SECTION("with the UI the created children write their values back")
+    {
+        TestUIHostConfigurable host(cfg);
+        host.initUI();
+
+        REQUIRE(host.owned_children_.size() == 2);
+
+        for (auto* container : host.owned_children_)
+        {
+            for (auto* view : container->owned_children_)
+                view->threshold_ = 42.0;
+        }
+
+        host.writeBackConfigRecursive();
+
+        const auto entries = subConfigEntries(cfg);
+        REQUIRE(entries.size() == 2);
+
+        const auto views = subConfigEntries(entries.at({ "TestParent", "Container0" }));
+        REQUIRE(views.size() == 2);
+
+        for (const auto& [ key, view ] : views)
+            REQUIRE(view[ Configuration::ParameterSection ][ "threshold" ].get<double>() == Approx(42.0));
+
+        REQUIRE(entries.at({ "TestParent", "Container1" }) == org_entries.at({ "TestParent", "Container1" }));
     }
 }
 

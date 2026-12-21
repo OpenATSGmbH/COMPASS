@@ -64,7 +64,7 @@ private:
         Skipped
     };
 
-    Result writePDF() const;
+    Result writePDF();
 
     ResultT<LatexCmdResult> handleLatexCommand(std::string& cmd) const;
 

@@ -17,7 +17,7 @@
 
 #pragma once
 
-#include "compass_core_export.h"
+#include "compass_gui_export.h"
 
 #include <vector>
 
@@ -37,7 +37,7 @@ namespace rtcommand
 /**
  * 
  */
-class COMPASS_CORE_API RTCommandBacklogWidget : public QWidget
+class COMPASS_GUI_API RTCommandBacklogWidget : public QWidget
 {
     Q_OBJECT
 public:

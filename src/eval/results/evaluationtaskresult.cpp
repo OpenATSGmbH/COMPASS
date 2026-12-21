@@ -35,16 +35,8 @@
 #include "viewpoint.h"
 #include "viewpointgenerator.h"
 #include "timeconv.h"
-#include "targetmodel.h"
-#include "targetlistwidget.h"
 
 #include "logger.h"
-
-#include <QMenu>
-#include <QWidgetAction>
-#include <QCheckBox>
-#include <QHBoxLayout>
-#include <QPushButton>
 
 const std::string EvaluationTaskResult::FieldTargets    = "targets";
 const std::string EvaluationTaskResult::FieldTargetUTN  = "utn";
@@ -296,6 +288,38 @@ namespace helpers
 
         return utn;
     }
+}
+
+/**
+ * Notice: creates the calculator on first use (as the report menus did before).
+ */
+bool EvaluationTaskResult::hasCalculator() const
+{
+    return calculator() != nullptr;
+}
+
+/**
+ * UTN of a row of a table with a UTN column.
+ */
+unsigned int EvaluationTaskResult::utnForRow(const ResultReport::SectionContentTable& table, unsigned int row) const
+{
+    return helpers::utnFromTable(&table, row);
+}
+
+/**
+ * Requirement of a "Sector Targets" table of a joined result section.
+ */
+std::string EvaluationTaskResult::requirementNameForTable(const ResultReport::SectionContentTable& table) const
+{
+    return helpers::joinedResultContentProperties(&table).req_name;
+}
+
+/**
+ */
+const EvaluationTarget& EvaluationTaskResult::target(unsigned int utn) const
+{
+    traced_assert(targets_.count(utn));
+    return targets_.at(utn);
 }
 
 /**
@@ -604,107 +628,6 @@ bool EvaluationTaskResult::loadOnDemandViewable_impl(const ResultReport::Section
 
 /**
  */
-bool EvaluationTaskResult::customContextMenu_impl(QMenu& menu, 
-                                                  ResultReport::SectionContentTable* table, 
-                                                  unsigned int row)
-{
-    logdbg;
-
-    if (table->name() == EvaluationRequirementResult::Single::TRDetailsTableName)
-    {
-        //target report details table in single result section
-    }
-    else if (table->name() == EvaluationRequirementResult::Joined::SectorTargetsTableName)
-    {
-        //target table in joined result section
-        auto info = helpers::joinedResultContentProperties(table);
-        auto utn  = helpers::utnFromTable(table, row);
-        
-        loginf << "context menu requested for utn " << utn;
-
-        if (calculator() && !isLocked())
-        {
-            auto action_show_utn = menu.addAction("Show Full UTN");
-            QObject::connect (action_show_utn, &QAction::triggered, [ = ] () { this->showFullUTN(utn); });
-
-            auto action_show_data = menu.addAction("Show Surrounding Data");
-            QObject::connect (action_show_data, &QAction::triggered, [ = ] () { this->showSurroundingData(utn); });
-
-            auto usage_menu = menu.addMenu("Target Usage");
-
-            const auto& target             = targets_.at(utn);
-            auto        target_list_widget = eval_man_.dbContentManager().targetListWidget();
-
-            target_list_widget->createTargetEvalMenu(*usage_menu, 
-                                                     target,
-                                                     info.req_name);
-        }
-
-        //@TODO: jump to requirement
-
-        return true;
-    }
-    else if (table->name() == EvaluationRequirementResult::Base::RequirementOverviewTableName)
-    {
-        //requirement table in overview section
-    }
-    else if (table->name() == EvaluationData::TargetsTableName)
-    {
-        //evaluation target table
-        auto utn  = helpers::utnFromTable(table, row);
-
-        loginf << "context menu requested for utn " << utn;
-
-        if (calculator() && !isLocked())
-        {
-            auto action_show_utn = menu.addAction("Show Full UTN");
-            QObject::connect (action_show_utn, &QAction::triggered, [ = ] () { this->showFullUTN(utn); });
-
-            auto action_show_data = menu.addAction("Show Surrounding Data");
-            QObject::connect (action_show_data, &QAction::triggered, [ = ] () { this->showSurroundingData(utn); });
-        }
-
-        //no harm showing this one in locked state
-        createRequirementLinkMenu(utn, menu);
-
-        if (calculator() && !isLocked())
-        {
-            auto usage_menu = menu.addMenu("Target Usage");
-            eval_man_.dbContentManager().targetListWidget()->createTargetEvalMenu(*usage_menu, { utn }, true);
-        }
-
-        return true;
-    }
-
-    return false;
-}
-
-/**
- */
-bool EvaluationTaskResult::customMenu_impl(QMenu& menu, 
-                                           ResultReport::SectionContent* content)
-{
-    if (!calculator())
-        return false;
-
-    if (content->contentType() == ResultReport::SectionContent::ContentType::Table)
-    {
-        if (content->name() == EvaluationData::TargetsTableName)
-        {
-            const ResultReport::SectionContentTable* table = dynamic_cast<const ResultReport::SectionContentTable*>(content);
-            traced_assert(table);
-
-            createInterestMenu(menu);
-
-            return true;
-        }
-    }
-
-    return false;
-}
-
-/**
- */
 void EvaluationTaskResult::postprocessTable_impl(ResultReport::SectionContentTable* table)
 {
     if (table->name() == EvaluationRequirementResult::Single::TRDetailsTableName)
@@ -915,111 +838,6 @@ EvaluationTarget::InterestMap EvaluationTaskResult::activeInterestFactors(unsign
     }
 
     return interest_factors;
-}
-
-/**
- */
-void EvaluationTaskResult::updateInterestMenu()
-{
-    if (!interest_menu_)
-        return;
-
-    for (const auto& ife : interestSwitches())
-    {
-        auto cb = interest_boxes_.at(ife.first);
-
-        cb->blockSignals(true);
-        cb->setChecked(ife.second);
-        cb->blockSignals(false);
-    }
-}
-
-/**
- */
-void EvaluationTaskResult::createInterestMenu(QMenu& menu)
-{
-    if (interest_factor_enabled_.empty())
-        return;
-
-    if (!interest_menu_)
-    {
-        interest_menu_.reset(new QMenu("Edit Shown Interest Factors"));
-
-        auto w      = new QWidget;
-        auto layout = new QHBoxLayout;
-
-        w->setLayout(layout);
-
-        auto button_all  = new QPushButton("All");
-        auto button_none = new QPushButton("None");
-
-        auto buttonCB = [ this ] (bool ok)
-        {
-            this->setInterestFactorsEnabled(ok);
-            this->updateInterestMenu();
-        };
-
-        QObject::connect(button_all , &QPushButton::pressed, [ = ] () { buttonCB(true);  });
-        QObject::connect(button_none, &QPushButton::pressed, [ = ] () { buttonCB(false); });
-
-        layout->addWidget(button_all);
-        layout->addWidget(button_none);
-        layout->addStretch(1);
-
-        auto wa = new QWidgetAction(interest_menu_.get());
-        wa->setDefaultWidget(w);
-
-        interest_menu_->addAction(wa);
-
-        for (const auto& ife : interestSwitches())
-        {
-            std::string req_name = ife.first;
-
-            auto wa = new QWidgetAction(interest_menu_.get());
-            auto cb = new QCheckBox(QString::fromStdString(req_name));
-
-            wa->setDefaultWidget(cb);
-            interest_menu_->addAction(wa);
-
-            auto clickCB = [ this, req_name ] (bool ok) 
-            { 
-                this->setInterestFactorEnabled(req_name, ok);
-            };
-
-            QObject::connect(cb, &QCheckBox::toggled, clickCB);
-
-            interest_boxes_[ req_name ] = cb;
-        }
-    }
-
-    updateInterestMenu();
-
-    menu.addMenu(interest_menu_.get());
-}
-
-/**
- */
-void EvaluationTaskResult::createRequirementLinkMenu(unsigned int utn, QMenu& menu)
-{
-    auto ifactors = activeInterestFactors(utn);
-
-    if (!ifactors.empty())
-    {
-        //menu.addSeparator();
-
-        auto req_menu = menu.addMenu("Jump to Requirement");
-
-        for (const auto& ifactor : ifactors)
-        {
-            const auto& id = ifactor.first;
-
-            QAction* action = EvaluationTargetData::interestFactorAction(id, ifactor.second);
-
-            req_menu->addAction(action);
-
-            QObject::connect(action, &QAction::triggered, [ this, id, utn ] () { this->jumpToRequirement(id, utn, true); });
-        }
-    }
 }
 
 /**

@@ -24,7 +24,6 @@
 
 #include "logger.h"
 
-#include <QApplication>
 #include <QThread>
 
 #include <boost/date_time/posix_time/posix_time.hpp>

@@ -121,7 +121,7 @@ DBFilterWidget* RefTrajAccuracyFilter::createWidget()
 
 void RefTrajAccuracyFilter::reset()
 {
-    widget_->update();
+    notifyChanged(Change::Values);
 }
 
 void RefTrajAccuracyFilter::saveViewPointConditions (nlohmann::json& filters)
@@ -150,8 +150,7 @@ void RefTrajAccuracyFilter::loadViewPointConditions (const nlohmann::json& filte
     else
         min_value_ = std::stod(val.get<string>());
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 float RefTrajAccuracyFilter::minValue() const

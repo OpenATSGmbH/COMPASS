@@ -94,6 +94,11 @@ FilterManagerWidget::FilterManagerWidget(FilterManager& filter_manager,
     updateFilters();
 
     setDisabled(true);
+
+    connect(&filter_manager_, &FilterManager::changedFiltersSignal, this, &FilterManagerWidget::updateFilters);
+    connect(&filter_manager_, &FilterManager::useFiltersChangedSignal, this, &FilterManagerWidget::updateUseFilters);
+    connect(&filter_manager_, &FilterManager::databaseOpenedSignal, this, &FilterManagerWidget::databaseOpened);
+    connect(&filter_manager_, &FilterManager::databaseClosedSignal, this, [ this ] () { setDisabled(true); });
 }
 
 /**
@@ -245,6 +250,17 @@ void FilterManagerWidget::updateUseFilters ()
  */
 void FilterManagerWidget::deleteFilter(const std::string& name)
 {
+    // the widget goes first, it refers to the filter
+    DBFilter* filter = filter_manager_.getFilter(name);
+    traced_assert(filter);
+
+    auto it = filter_widgets_.find(filter);
+    if (it != filter_widgets_.end())
+    {
+        delete it->second;
+        filter_widgets_.erase(it);
+    }
+
     filter_manager_.deleteFilter(name);
     updateFilters();
 }
@@ -300,11 +316,11 @@ void FilterManagerWidget::updateFilters()
         logdbg << "filter " << it->getName();
 
         if (!it->getActive())
-            it->widget()->collapse();
+            filterWidget(*it)->collapse();
 
         //connect(it->widget(), &DBFilterWidget::filterContentChanged, this, &FilterManagerWidget::syncFilterLayouts, Qt::UniqueConnection);
 
-        ds_filter_layout_->addWidget(it->widget());
+        ds_filter_layout_->addWidget(filterWidget(*it));
     }
 
     syncFilterLayouts();
@@ -326,7 +342,7 @@ void FilterManagerWidget::expandAll()
     auto& filters = filter_manager_.filters();
 
     for (auto& it : filters)
-        it->widget()->expand();
+        filterWidget(*it)->expand();
 }
 
 /**
@@ -336,7 +352,7 @@ void FilterManagerWidget::collapseAll()
     auto& filters = filter_manager_.filters();
 
     for (auto& it : filters)
-        it->widget()->collapse();
+        filterWidget(*it)->collapse();
 }
 
 /**
@@ -348,9 +364,9 @@ void FilterManagerWidget::collapseUnused()
     for (auto& it : filters)
     {
         if (it->getActive())
-            it->widget()->expand();
+            filterWidget(*it)->expand();
         else
-            it->widget()->collapse();
+            filterWidget(*it)->collapse();
     }
 }
 
@@ -367,7 +383,7 @@ void FilterManagerWidget::syncFilterLayouts()
     int max_width = 0;
     for (auto& it : filters)
     {
-        int  col_width = it->widget()->columnWidth(0);
+        int  col_width = filterWidget(*it)->columnWidth(0);
         bool width_ok  = col_width > 0 && col_width <= MaxWidth;
 
         has_acceptable_width[ it.get() ] = width_ok;
@@ -385,10 +401,27 @@ void FilterManagerWidget::syncFilterLayouts()
 
         //if label had a valid width, set it to the synced width
         if (width_ok)
-            it->widget()->setFixedColumnWidth(0, max_width);
+            filterWidget(*it)->setFixedColumnWidth(0, max_width);
 
         //no label can be bigger than max width
-        it->widget()->setMaximumColumnWidth(0, MaxWidth);
+        filterWidget(*it)->setMaximumColumnWidth(0, MaxWidth);
     }
+}
+
+/**
+ * Returns the widget of the filter, created by the filter on first use and owned here.
+ */
+DBFilterWidget* FilterManagerWidget::filterWidget(DBFilter& filter)
+{
+    auto it = filter_widgets_.find(&filter);
+    if (it != filter_widgets_.end())
+        return it->second;
+
+    DBFilterWidget* widget = filter.createWidget();
+    traced_assert(widget);
+
+    filter_widgets_[ &filter ] = widget;
+
+    return widget;
 }
 

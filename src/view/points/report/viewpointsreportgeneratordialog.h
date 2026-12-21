@@ -17,9 +17,9 @@
 
 #pragma once
 
-#include <QDialog>
+#include "viewpointsreportgenerator.h"
 
-class ViewPointsReportGenerator;
+#include <QDialog>
 
 class QPushButton;
 class QLabel;
@@ -27,9 +27,18 @@ class QProgressBar;
 class QLineEdit;
 class QCheckBox;
 
+/**
+ * Settings and progress of a view points report run, created by the UI when needed.
+ * - form mode: "Run" emits runRequestedSignal, the host runs the generator and passes the result to runDone()
+ * - display-only mode (command runs): setRunning(true), closed by the host when the run is done
+ * - shows the progress of the generator's run signals
+ */
 class ViewPointsReportGeneratorDialog : public QDialog
 {
     Q_OBJECT
+
+signals:
+    void runRequestedSignal();
 
 public slots:
     void setPathSlot ();
@@ -60,12 +69,11 @@ public:
 
     void setRunning (bool value);
 
-    void setElapsedTime (const std::string& time_str);
-    void setProgress (unsigned int min, unsigned int max, unsigned int value);
-    void setStatus (const std::string& status);
-    void setRemainingTime (const std::string& time_str);
+    void runDone(const ResultT<ViewPointsReportGenerator::RunResult>& result);
 
 protected:
+    void updateProgress();
+
     ViewPointsReportGenerator& generator_;
 
     QWidget* config_container_ {nullptr};

@@ -48,7 +48,6 @@
 #include "files.h"
 
 #include <QCoreApplication>
-#include <QApplication>
 #include <QThread>
 
 #include <sstream>

@@ -42,6 +42,8 @@ class Report : public QObject, public TreeItem
 signals:
     // emitted before clear() deletes all sections, while they still exist
     void aboutToClearSignal();
+    // emitted by updateContents(): contents changed (e.g. on-demand contents cleared), shown section widgets are outdated
+    void contentsChangedSignal();
 
 public:
     Report(TaskResult* result);
@@ -73,7 +75,7 @@ public:
     void setCurrentSection(const std::string& section_name, bool show_figure = false);
     std::shared_ptr<ResultReport::SectionContent> loadContent(ResultReport::Section* section, 
                                                               unsigned int content_id,
-                                                              bool show_dialog = false) const;
+                                                              bool show_progress = false) const;
 
     const TaskResult& result() const { return *result_; }
     TaskResult& result() { return *result_; }

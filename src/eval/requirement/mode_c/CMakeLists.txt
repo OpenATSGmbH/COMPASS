@@ -14,6 +14,7 @@ target_sources(compass_eval
         "${CMAKE_CURRENT_LIST_DIR}/modeccorrectconfigwidget.h"
         "${CMAKE_CURRENT_LIST_DIR}/correct.h"
         "${CMAKE_CURRENT_LIST_DIR}/correct_period.h"
+        "${CMAKE_CURRENT_LIST_DIR}/modeccorrectperiodconfigwidget.h"
         "${CMAKE_CURRENT_LIST_DIR}/rocdcorrect.h"
 
     PRIVATE
@@ -27,6 +28,7 @@ target_sources(compass_eval
         "${CMAKE_CURRENT_LIST_DIR}/modeccorrectconfigwidget.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/correct.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/correct_period.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/modeccorrectperiodconfigwidget.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/rocdcorrect.cpp"
     )
 

@@ -25,7 +25,6 @@
 #include "dbcontent/variable/variable.h"
 #include "dbcontent/variable/variableset.h"
 #include "dbcontent/target/target.h"
-#include "dbcontent/target/targetlistwidget.h"
 #include "logger.h"
 #include "global.h"
 #include "dbcontent/variable/metavariable.h"
@@ -50,9 +49,6 @@
 
 #include "tbbhack.h"
 
-#include <QApplication>
-#include <QMessageBox>
-#include <QPushButton>
 #include <QThread>
 
 #include <algorithm>
@@ -660,9 +656,7 @@ void DBContentManager::databaseClosedSlot()
 
     target_model_->clear();
 
-    // the filter belongs to the closed data
-    if (target_list_widget_)
-        target_list_widget_->clearFilter();
+    emit databaseClosedSignal();
 
     emit associationStatusChangedSignal();
     emit dbContentStatusChanged();
@@ -824,9 +818,6 @@ bool DBContentManager::existsTarget(unsigned int utn)
 void DBContentManager::createNewTargets(const std::vector<dbContent::Target>& targets)
 {
     target_model_->createNewTargets(targets);
-
-    if (target_list_widget_)
-        target_list_widget_->resizeColumnsToContents();
 }
 
 /**
@@ -852,9 +843,6 @@ void DBContentManager::loadTargets()
     loginf;
 
     target_model_->loadFromDB();
-
-    if (target_list_widget_)
-        target_list_widget_->resizeColumnsToContents();
 }
 
 /**
@@ -929,23 +917,10 @@ const dbContent::TargetModel* DBContentManager::targetModel() const
 
 /**
  */
-dbContent::TargetListWidget* DBContentManager::targetListWidget()
+dbContent::TargetModel* DBContentManager::targetModel()
 {
-    if (!target_list_widget_)
-    {
-        traced_assert (target_model_);
-        target_list_widget_ = new dbContent::TargetListWidget(*target_model_, *this);
-    }
-
-    return target_list_widget_;
-}
-
-/**
- */
-void DBContentManager::resizeTargetListWidget()
-{
-    if (target_list_widget_)
-        target_list_widget_->resizeColumnsToContents();
+    traced_assert(target_model_);
+    return target_model_.get();
 }
 
 /**

@@ -17,9 +17,9 @@
 
 #include "gridbackgroundrenderer.h"
 
+#include "appui.h"
 #include "logger.h"
 
-#include <QApplication>
 #include <QFileInfo>
 #include <QPainter>
 #include <QTransform>
@@ -336,9 +336,13 @@ void GridBackgroundRenderer::prepareExport(const QRectF& lonlat,
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() > max_time;
     };
 
-    QApplication::setOverrideCursor(Qt::WaitCursor);
+    std::unique_ptr<BusyScope> busy;
+    if (app_state_)
+        busy.reset(new BusyScope(*app_state_));
+
     auto result = tile_source_->render(lonlat, size, cancel);
-    QApplication::restoreOverrideCursor();
+
+    busy.reset();
 
     loginf << "export map done after "
            << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count() << " ms"

@@ -7,6 +7,7 @@ generate_export_header(compass_core
 target_include_directories(compass_core PUBLIC "${CMAKE_CURRENT_BINARY_DIR}")
 
 include("${CMAKE_CURRENT_LIST_DIR}/base/CMakeLists.txt")
+include("${CMAKE_CURRENT_LIST_DIR}/ui/CMakeLists.txt")
 include("${CMAKE_CURRENT_LIST_DIR}/property/CMakeLists.txt")
 include("${CMAKE_CURRENT_LIST_DIR}/buffer/CMakeLists.txt")
 include("${CMAKE_CURRENT_LIST_DIR}/config/CMakeLists.txt")
@@ -28,11 +29,11 @@ target_sources(compass_core
     PUBLIC
     "${CMAKE_CURRENT_LIST_DIR}/appmode.h"
     "${CMAKE_CURRENT_LIST_DIR}/appstate.h"
-    "${CMAKE_CURRENT_LIST_DIR}/imainwindow.h"
     "${CMAKE_CURRENT_LIST_DIR}/imanager.h"
     "${CMAKE_CURRENT_LIST_DIR}/iviewprovider.h"
     "${CMAKE_CURRENT_LIST_DIR}/ifilterprovider.h"
     "${CMAKE_CURRENT_LIST_DIR}/ievalprovider.h"
+    "${CMAKE_CURRENT_LIST_DIR}/ievaluiprovider.h"
     "${CMAKE_CURRENT_LIST_DIR}/viewpointkeys.h"
     PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/appstate.cpp"
@@ -61,7 +62,7 @@ target_link_libraries(compass_core
         Qt5::Widgets
         Qt5::Core
         Qt5::OpenGL
-        Qt5::Test # test/ui_test_event_injections.cpp (QTest key and mouse events)
+        Qt5::Test # rtcommand/rtcommand_wait_condition.cpp (QSignalSpy)
         ${Boost_LIBRARIES}
         ${LOG4CPP_LIBRARIES}
         ${GDAL_LIBRARIES}

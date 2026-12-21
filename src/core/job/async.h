@@ -20,20 +20,26 @@
 #include <functional>
 #include <string>
 
+class AppState;
+
 namespace Utils
 {
 namespace Async
 {
 
-extern bool waitDialogAsync(const std::function<bool()>& task,
+// run the task asynchronously and wait for it, with the progress display of the installed UI (none headless)
+extern bool waitDialogAsync(AppState& app_state,
+                            const std::function<bool()>& task,
                             const std::function<int()>& done_cb,
                             int steps,
                             const std::string& task_name,
                             const std::string& wait_msg = "");
-extern bool waitDialogAsync(const std::function<bool()>& task,
+extern bool waitDialogAsync(AppState& app_state,
+                            const std::function<bool()>& task,
                             const std::string& task_name,
                             const std::string& wait_msg);
-extern bool waitDialogAsyncArray(const std::function<bool(int)>& task,
+extern bool waitDialogAsyncArray(AppState& app_state,
+                                 const std::function<bool(int)>& task,
                                  int steps,
                                  const std::string& task_name,
                                  const std::string& wait_msg = "");

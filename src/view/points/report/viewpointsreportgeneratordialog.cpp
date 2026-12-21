@@ -32,6 +32,10 @@
 #include <QLineEdit>
 #include <QCheckBox>
 #include <QFileDialog>
+#include <QMessageBox>
+#include <QApplication>
+#include <QDesktopServices>
+#include <QUrl>
 
 using namespace std;
 
@@ -249,6 +253,9 @@ ViewPointsReportGeneratorDialog::ViewPointsReportGeneratorDialog(ViewPointsRepor
     main_layout->addWidget(quit_button_);
 
     setLayout(main_layout);
+
+    connect(&generator_, &ViewPointsReportGenerator::runProgressChangedSignal,
+            this, &ViewPointsReportGeneratorDialog::updateProgress);
 }
 
 void ViewPointsReportGeneratorDialog::updateFileInfo ()
@@ -283,6 +290,7 @@ void ViewPointsReportGeneratorDialog::setPathSlot ()
         traced_assert(file_names.size() == 1);
 
         generator_.reportPathAndFilename(file_names.at(0).toStdString());
+        updateFileInfo();
     }
 }
 
@@ -351,42 +359,108 @@ void ViewPointsReportGeneratorDialog::openPDFChangedSlot (bool checked)
     generator_.openCreatedPDF(checked);
 }
 
+/**
+ * Notice: the host runs the generator on the signal and passes the result to runDone().
+ */
 void ViewPointsReportGeneratorDialog::runSlot()
 {
     loginf;
-    generator_.run();
+
+    setRunning(true);
+
+    emit runRequestedSignal();
 }
 
+/**
+ * Cancels a running report, otherwise closes the dialog.
+ */
 void ViewPointsReportGeneratorDialog::cancelSlot()
 {
     loginf;
-    generator_.cancel();
+
+    if (generator_.isRunning())
+        generator_.cancel();
+    else
+        close();
 }
 
-void ViewPointsReportGeneratorDialog::setElapsedTime (const std::string& time_str)
+/**
+ * Shows the outcome of a run started from this dialog as before: opens the pdf, shows the pdflatex
+ * messages, closes and confirms.
+ */
+void ViewPointsReportGeneratorDialog::runDone(const ResultT<ViewPointsReportGenerator::RunResult>& result)
+{
+    const bool interactions = generator_.viewManager().appState().allowUserInteractions();
+
+    if (!result.ok())
+    {
+        setRunning(false);
+        close();
+
+        if (interactions)
+        {
+            QMessageBox m_warning(QMessageBox::Warning, "Export PDF Failed",
+                                  (string("Error message:\n")+result.error()).c_str(),
+                                  QMessageBox::Ok, QApplication::activeWindow());
+            m_warning.exec();
+        }
+
+        return;
+    }
+
+    const auto& run_result = result.result();
+
+    if (run_result.pdf_created && generator_.openCreatedPDF())
+    {
+        if (!run_result.pdf_path.empty())
+        {
+            loginf << "opening '" << run_result.pdf_path << "'";
+
+            QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(run_result.pdf_path)));
+        }
+        else
+        {
+            logerr << "opening not possible since wrong file ending";
+        }
+    }
+
+    // no modal dialog during automatic runs, it would block the run until someone clicks it away
+    if (!run_result.pdflatex_output.empty() && interactions)
+    {
+        QMessageBox msgBox(QApplication::activeWindow());
+        msgBox.setText(QString(run_result.pdflatex_failed ? "PDF Latex failed:\n\n"
+                                                          : "PDF Latex warnings:\n\n")
+                       + QString(run_result.pdflatex_output.c_str()));
+        msgBox.exec();
+    }
+
+    setRunning(false);
+    close();
+
+    QMessageBox msgBox(QApplication::activeWindow());
+    if (run_result.canceled)
+        msgBox.setText("Export View Points as PDF Canceled");
+    else
+        msgBox.setText("Export View Points as PDF Done");
+
+    msgBox.exec();
+}
+
+/**
+ */
+void ViewPointsReportGeneratorDialog::updateProgress()
 {
     traced_assert(elapsed_time_label_);
-    elapsed_time_label_->setText(time_str.c_str());
-}
+    elapsed_time_label_->setText(generator_.elapsedTime().c_str());
 
-void ViewPointsReportGeneratorDialog::setProgress (unsigned int min, unsigned int max, unsigned int value)
-{
     traced_assert(progress_bar_);
-    traced_assert(max >= min);
+    progress_bar_->setRange(0, generator_.progressMax());
+    progress_bar_->setValue(generator_.progressValue());
 
-    progress_bar_->setRange(min, max);
-    progress_bar_->setValue(value);
-}
-
-void ViewPointsReportGeneratorDialog::setStatus (const std::string& status)
-{
     traced_assert(status_label_);
-    status_label_->setText(status.c_str());
-}
+    status_label_->setText(generator_.status().c_str());
 
-void ViewPointsReportGeneratorDialog::setRemainingTime (const std::string& time_str)
-{
     traced_assert(remaining_time_label_);
-    remaining_time_label_->setText(time_str.c_str());
+    remaining_time_label_->setText(generator_.remainingTime().c_str());
 }
 

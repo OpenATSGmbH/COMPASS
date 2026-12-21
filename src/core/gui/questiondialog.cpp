@@ -22,7 +22,10 @@
 #include <QMessageBox>
 #include <QPushButton>
 
-bool QuestionDialog::ask(QWidget* parent, const QString& title, const QString& text)
+bool QuestionDialog::ask(QWidget* parent,
+                         const QString& title,
+                         const QString& text,
+                         bool default_yes)
 {
     QMessageBox msg(parent);
     msg.setObjectName("question_dialog");
@@ -30,7 +33,7 @@ bool QuestionDialog::ask(QWidget* parent, const QString& title, const QString& t
     msg.setText(text);
     msg.setIcon(QMessageBox::NoIcon);
     msg.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
-    msg.setDefaultButton(QMessageBox::No);
+    msg.setDefaultButton(default_yes ? QMessageBox::Yes : QMessageBox::No);
 
     // strip platform-default Yes/No button icons (project rule: no colored icons)
     for (auto* btn : msg.buttons())

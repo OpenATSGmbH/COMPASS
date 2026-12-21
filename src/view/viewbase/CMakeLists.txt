@@ -21,6 +21,7 @@ target_sources(compass_view
         "${CMAKE_CURRENT_LIST_DIR}/viewasyncprocessor.h"
         "${CMAKE_CURRENT_LIST_DIR}/viewlayerscan.h"
         "${CMAKE_CURRENT_LIST_DIR}/viewlayersnapshot.h"
+        "${CMAKE_CURRENT_LIST_DIR}/iviewlayerpanel.h"
         "${CMAKE_CURRENT_LIST_DIR}/viewconfigwidget.h"
         "${CMAKE_CURRENT_LIST_DIR}/configpanelstate.h"
         "${CMAKE_CURRENT_LIST_DIR}/viewtoolswitcher.h"
@@ -41,6 +42,7 @@ target_sources(compass_view
         "${CMAKE_CURRENT_LIST_DIR}/colormapwidget.h"
         "${CMAKE_CURRENT_LIST_DIR}/colormodelabel.h"
         "${CMAKE_CURRENT_LIST_DIR}/plotmetadata.h"
+        "${CMAKE_CURRENT_LIST_DIR}/viewannotations.h"
         "${CMAKE_CURRENT_LIST_DIR}/viewinfo.h"
         
     PRIVATE
@@ -73,5 +75,6 @@ target_sources(compass_view
         "${CMAKE_CURRENT_LIST_DIR}/colormapwidget.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/colormodelabel.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/plotmetadata.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/viewannotations.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/viewinfo.cpp"
 )

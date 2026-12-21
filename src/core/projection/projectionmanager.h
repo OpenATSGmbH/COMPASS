@@ -45,7 +45,6 @@ namespace context
 #include <mutex>
 #include <tuple>
 
-class ProjectionManagerWidget;
 class Projection;
 class GeoProjection;
 
@@ -54,9 +53,6 @@ class ProjectionManager : public Configurable, public IManager
 public:
     ProjectionManager(nlohmann::json& config, Configurable* parent);
     virtual ~ProjectionManager();
-
-    ProjectionManagerWidget* widget();
-    void deleteWidget();
 
     std::string currentProjectionName() const;
     void currentProjectionName(const std::string& name);
@@ -119,7 +115,6 @@ protected:
 
     std::string current_projection_name_;
 
-    std::unique_ptr<ProjectionManagerWidget> widget_;
     GDALRasterBand* egm96_band_{nullptr};
     //std::unique_ptr<GeographicLib::Geoid> geoid_;
 

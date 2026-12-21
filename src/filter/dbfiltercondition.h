@@ -23,10 +23,6 @@
 #include "configurable.h"
 #include "filterclause.h"
 
-class QWidget;
-class QLineEdit;
-class QLabel;
-
 class IDBVariableResolver;
 class DBFilter;
 
@@ -36,12 +32,17 @@ class VariableSet;
 }
 
 
+/**
+ * One condition of a DBFilter (variable, operator, value), data only.
+ * - the filter widget shows label and value, typed values come back through setInputValue()
+ * - changes made on the data side (reset, view point, setValue) are reported by changedSignal()
+ */
 class DBFilterCondition : public QObject, public Configurable
 {
     Q_OBJECT
 
-private slots:
-    void valueChanged();
+signals:
+    void changedSignal(); // label or value changed on the data side, the widget re-reads them
 
 public:
     DBFilterCondition(nlohmann::json& config, DBFilter* parent);
@@ -72,17 +73,6 @@ public:
                                // (raw ids, longs) must pass false
                                bool value_is_representation   = true);
 
-    QLabel* getLabel()
-    {
-        traced_assert(label_);
-        return label_;
-    }
-    QLineEdit* getEdit()
-    {
-        traced_assert(edit_);
-        return edit_;
-    }
-
     void update();
 
     std::string getVariableName() const;
@@ -106,6 +96,7 @@ public:
 
     std::string getValue() { return value_; }
     void setValue(const std::string& value);
+    bool setInputValue(const std::string& value);
 
     std::string getValue2() { return value2_; }
     void setValue2(const std::string& value) { value2_ = value; }
@@ -123,8 +114,8 @@ public:
     bool valueInvalid() { return !invalidReason().empty(); }
     /// why the condition is skipped, empty if it is valid
     std::string invalidReason();
-    /// colors the value field if the value is invalid, the reason is its tooltip
-    void updateValueStyle();
+    /// reason the last entered value was rejected, empty if it was accepted
+    const std::string& lastValueError() const { return value_error_; }
 
     /// Checks a value (value2 for BETWEEN) for the operator and the variable: a single value or a
     /// comma-separated list (IN, NOT IN), values that fit the data type of the variable in all its
@@ -142,6 +133,7 @@ public:
 
     const std::string& labelPrefix() const { return label_prefix_; }
     void setLabelPrefix(const std::string& prefix);
+    std::string labelText() const { return label_prefix_ + base_label_text_; }
 
 private:
     IDBVariableResolver& var_resolver_;
@@ -163,9 +155,6 @@ private:
 
     std::string label_prefix_; // "AND " or "OR " - set by widget
     std::string base_label_text_; // e.g. "altitude >"
-
-    QLineEdit* edit_{nullptr};
-    QLabel* label_{nullptr};
 
     // transformed val, null contained
     std::pair<std::string, bool> getTransformedValue(const std::string& untransformed_value,

@@ -23,7 +23,6 @@
 #include "dbcontent/dbcontentmanager.h"
 #include "dbcontent/dbcontentdataengine.h"
 #include "db_context_manager.h"
-#include "filtermanagerwidget.h"
 #include "logger.h"
 #include "viewabledataconfig.h"
 #include "viewpointkeys.h"
@@ -101,12 +100,6 @@ DBInterface& FilterManager::dbInterface()
 FilterManager::~FilterManager()
 {
     filters_.clear();
-
-    if (widget_)
-    {
-        delete widget_;
-        widget_ = nullptr;
-    }
 }
 
 bool FilterManager::useFilters() const
@@ -119,8 +112,7 @@ void FilterManager::useFilters(bool use_filters)
     use_filters_ = use_filters;
     loginf << "use " << use_filters_;
 
-    if (widget_)
-        widget_->updateUseFilters();
+    emit useFiltersChangedSignal();
 }
 
 GenerateResult FilterManager::generateSubConfigurable_impl(nlohmann::json& child_json)
@@ -482,8 +474,7 @@ void FilterManager::showViewPointSlot (const ViewableDataConfig* vp)
         }
     }
 
-    if (widget_)
-        widget_->updateUseFilters();
+    emit useFiltersChangedSignal();
 }
 
 void FilterManager::loadNoData()
@@ -494,8 +485,7 @@ void FilterManager::loadNoData()
     use_filters_ = false;
     disableAllFilters();
 
-    if (widget_)
-        widget_->updateUseFilters();
+    emit useFiltersChangedSignal();
 }
 
 void FilterManager::setConfigInViewPoint (nlohmann::json& data)
@@ -533,24 +523,18 @@ void FilterManager::setConfigInViewPoint (nlohmann::json& data)
     }
 }
 
-FilterManagerWidget* FilterManager::widget()
+/**
+ */
+void FilterManager::filterChanged(DBFilter& filter, DBFilter::Change change)
 {
-    if (!widget_)
-    {
-        widget_ = new FilterManagerWidget(*this);
-        connect(this, &FilterManager::changedFiltersSignal, widget_, &FilterManagerWidget::updateFilters);
-    }
-
-    traced_assert(widget_);
-    return widget_;
+    emit filterChangedSignal(&filter, change);
 }
 
 void FilterManager::databaseOpenedSlot()
 {
     loginf;
 
-    if (widget_)
-        widget_->setDisabled(false);
+    emit databaseOpenedSignal();
 
     traced_assert(hasFilter("Timestamp"));
 
@@ -576,13 +560,14 @@ void FilterManager::databaseOpenedSlot()
     }
 
     if (hasFilter("Time of Day"))
-        getFilter("Time of Day")->widget()->update();
+        filterChanged(*getFilter("Time of Day"), DBFilter::Change::Values);
 
-    // the stored condition values are checked against the variables of the database
+    // the stored condition values are checked against the variables of the database => the
+    // filter widgets re-read them
     for (auto& filter : filters_)
         if (!filter->unusable())
             for (auto& condition : filter->getConditions())
-                condition->updateValueStyle();
+                condition->update();
 
     //the context of the database is active now, drop sector layers of a previous context
     if (hasFilter("Sectors"))
@@ -602,8 +587,7 @@ void FilterManager::databaseClosedSlot()
 {
     loginf;
 
-    if (widget_)
-        widget_->setDisabled(true);
+    emit databaseClosedSignal();
 }
 
 void FilterManager::sectorsChangedSlot()
@@ -700,8 +684,7 @@ void FilterManager::dataSourcesChangedSlot()
         filter->updateMLATDataSources(mlat_ru_lookup);
         filter->updateMLATKnownRUNames(known_ru_names);
 
-        if (filter->widget())
-            filter->widget()->update();
+        filterChanged(*filter, DBFilter::Change::Values);
     }
 }
 

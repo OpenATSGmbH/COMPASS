@@ -16,6 +16,7 @@
  */
 
 #include "report/sectioncontenttable.h"
+#include "report/sectioncontenttablewidget.h"
 #include "report/section.h"
 #include "report/sectioncontentfigure.h"
 #include "report/report.h"
@@ -23,33 +24,19 @@
 #include "taskresult.h"
 
 #include "itaskprovider.h"
+#include "appstate.h"
 #include "dbcontentmanager.h"
 
-#include "popupmenu.h"
-
 #include "logger.h"
-#include "ui_test_common.h"
 #include "stringconv.h"
 #include "stringmat.h"
 #include "asynctask.h"
+#include "appui.h"
 #include "files.h"
 
-#include <QVBoxLayout>
-#include <QHBoxLayout>
-#include <QLabel>
-#include <QPushButton>
-#include <QTableView>
-#include <QHeaderView>
 #include <QSortFilterProxyModel>
-#include <QMenu>
-#include <QMessageBox>
-#include <QClipboard>
-#include <QApplication>
-#include <QInputDialog>
+#include <QCoreApplication>
 #include <QThread>
-#include <QScrollBar>
-#include <QShortcut>
-#include <QToolBar>
 
 #include "traced_assert.h"
 #include <type_traits>
@@ -90,6 +77,9 @@ const std::string SectionContentTable::FieldAnnoStyle         = "style";
 const std::string SectionContentTable::FieldColGroupName          = "name";
 const std::string SectionContentTable::FieldColGroupColumns       = "column_indices";
 const std::string SectionContentTable::FieldColGroupEnabledOnInit = "enabled_on_init";
+
+const std::string SectionContentTable::FieldConfigShowUnused     = "show_unused";
+const std::string SectionContentTable::FieldConfigColGroupStates = "col_group_states";
 
 const QColor SectionContentTable::ColorTextRed    = Colors::TextRed;
 const QColor SectionContentTable::ColorTextOrange = Colors::TextOrange;
@@ -281,54 +271,74 @@ unsigned int SectionContentTable::addFigure(const SectionContentViewable& viewab
 }
 
 /**
+ * Creates the item model and the sort / filter proxy with the table's state (sorting, show unused).
+ * Notice: main thread only, the proxy builds its mapping lazily on access.
  */
-SectionContentTableWidget* SectionContentTable::createTableWidget() const
+void SectionContentTable::createModels() const
 {
-    traced_assert(!isLocked());
-    traced_assert(!table_widget_);
+    if (proxy_model_)
+        return;
 
-    SectionContentTable* tmp = const_cast<SectionContentTable*>(this); // hacky
-    table_widget_ = new SectionContentTableWidget(tmp, 
-                                                  show_unused_, 
-                                                  sortable_ ? sort_column_ : -1, 
-                                                  sort_order_);
-    return table_widget_;
+    traced_assert(!QCoreApplication::instance() ||
+                  QThread::currentThread() == QCoreApplication::instance()->thread());
+
+    SectionContentTable* table = const_cast<SectionContentTable*>(this); // the model reads the table
+
+    item_model_.reset(new SectionContentTableModel(table));
+
+    proxy_model_.reset(new TableQSortFilterProxyModel);
+    proxy_model_->showUnused(show_unused_);
+    proxy_model_->setSourceModel(item_model_.get());
+
+    if (sortable_)
+        proxy_model_->sort(sort_column_, sort_order_);
 }
 
 /**
  */
-const SectionContentTableWidget* SectionContentTable::tableWidget() const
+SectionContentTableModel* SectionContentTable::itemModel() const
 {
-    traced_assert(table_widget_);
-    return table_widget_;
+    createModels();
+    return item_model_.get();
 }
 
 /**
+ * Proxy with the rows as shown and exported (filtered, sorted). A sort by the table view acts on it directly
+ * and is runtime state, the stored default sorting stays.
  */
-SectionContentTableWidget* SectionContentTable::tableWidget()
+TableQSortFilterProxyModel* SectionContentTable::proxyModel() const
 {
-    traced_assert(table_widget_);
-    return table_widget_;
+    createModels();
+    return proxy_model_.get();
 }
 
 /**
+ * Returns the table row of a shown (proxy) row.
  */
-SectionContentTableWidget* SectionContentTable::getOrCreateTableWidget()
+unsigned int SectionContentTable::fromProxy(unsigned int proxy_row) const
 {
-    if (table_widget_)
-        return table_widget_;
+    auto proxy = proxyModel();
 
-    return createTableWidget();
+    traced_assert(proxy_row < (unsigned int)proxy->rowCount());
+
+    QModelIndex index = proxy->index(proxy_row, 0);
+    traced_assert(index.isValid());
+
+    auto const source_index = proxy->mapToSource(index);
+    traced_assert(source_index.isValid());
+
+    return source_index.row();
 }
 
 /**
+ * Runs func as a reset of the item model if it exists, the model is not created for it.
  */
-const SectionContentTableWidget* SectionContentTable::getOrCreateTableWidget() const
+void SectionContentTable::resetModel(const std::function<void()>& func)
 {
-    if (table_widget_)
-        return table_widget_;
-
-    return createTableWidget();
+    if (item_model_)
+        item_model_->executeAndReset(func);
+    else
+        func();
 }
 
 /**
@@ -340,34 +350,23 @@ std::string SectionContentTable::resourceExtension() const
 
 /**
  */
-void SectionContentTable::addContentUI(QVBoxLayout* layout, 
-                                       bool force_ui_reset)
+QWidget* SectionContentTable::createWidget()
 {
     logdbg;
 
-    traced_assert(layout);
-
-    //force recreation of table widget?
-    if (force_ui_reset)
-        table_widget_ = nullptr;
-
-    //finalize some custom stuff before showing the table in a layout
+    //finalize some custom stuff before showing the table
     taskResult()->postprocessTable(this);
 
     if (isLocked())
-    {
-        layout->addWidget(lockStatePlaceholderWidget());
-    }
-    else
-    {
-        //add widget to layout
-        auto widget = getOrCreateTableWidget();
+        return lockStatePlaceholderWidget();
 
-        widget->updateColumnVisibility();
-        widget->resizeContent();
+    //new widget each time, owned by the caller, it attaches to the models of the table
+    auto widget = new SectionContentTableWidget(this);
 
-        layout->addWidget(widget);
-    }
+    widget->updateColumnVisibility();
+    widget->resizeContent();
+
+    return widget;
 }
 
 /**
@@ -381,10 +380,7 @@ void SectionContentTable::clearContent_impl()
         cell_styles_.clear();
     };
 
-    if (table_widget_)
-        table_widget_->itemModel()->executeAndReset(func);
-    else
-        func();
+    resetModel(func);
 }
 
 /**
@@ -398,19 +394,13 @@ bool SectionContentTable::loadOnDemand()
         ok = SectionContent::loadOnDemand();
     };
 
-    QApplication::setOverrideCursor(Qt::WaitCursor);
+    BusyScope busy(taskResult()->taskManager().appState());
 
-    if (table_widget_)
-    {
-        table_widget_->itemModel()->executeAndReset(func);
-        table_widget_->resizeContent();
-    }
-    else
-    {
-        func();
-    }
+    resetModel(func);
 
-    QApplication::restoreOverrideCursor();
+    //a shown table resizes to its rows
+    if (item_model_)
+        emit item_model_->contentLoadedSignal();
 
     return ok;
 }
@@ -556,16 +546,6 @@ boost::optional<std::pair<std::string, std::string>> SectionContentTable::cellIc
     return std::make_pair(icon_fn, icon_txt);
 }
 
-/**
- */
-boost::optional<std::pair<QIcon, std::string>> SectionContentTable::cellIcon(const nlohmann::json& data)
-{
-    auto fn = SectionContentTable::cellIconFn(data);
-    if (!fn)
-        return boost::optional<std::pair<QIcon, std::string>>();
-
-    return std::make_pair(Utils::Files::IconProvider::getIcon(fn->first), fn->second);
-}
 
 /**
  */
@@ -782,16 +762,16 @@ QVariant SectionContentTable::data(int row, int col, int role) const
 
             return QVariant();
         }
-        case Qt::DecorationRole:
+        case CellIconRole:
         {
             auto style = cellStyle(row, col);
 
             if (cellShowsIcon(style))
             {
                 const auto& j = rows_.at(row).at(col);
-                auto icon = cellIcon(j);
-                if (icon.has_value())
-                    return icon.value().first;
+                auto fn = cellIconFn(j);
+                if (fn.has_value())
+                    return QString::fromStdString(fn->first);
             }
 
             return QVariant();
@@ -909,7 +889,7 @@ void SectionContentTable::setColumnGroup(const std::string& name,
                                          const std::vector<int>& columns,
                                          bool enabled)
 {
-    traced_assert(!table_widget_); //!no config of column groups after widget is created!
+    traced_assert(!item_model_); //!no config of column groups after the table was shown or exported!
 
     auto& col_group = column_groups_[ name ];
 
@@ -954,8 +934,8 @@ void SectionContentTable::updateGroupColumns(bool update_widget)
 
     traced_assert(num_columns_proxy_ <= num_columns_);
 
-    if (update_widget && table_widget_)
-        table_widget_->updateColumnVisibility();
+    if (update_widget && item_model_)
+        emit item_model_->columnVisibilityChangedSignal();
 }
 
 /**
@@ -972,8 +952,8 @@ void SectionContentTable::updateGroupColumns(const TableColumnGroup& col_group,
             f |= ColumnHidden;
     }
 
-    if (update_widget && table_widget_)
-        table_widget_->updateColumnVisibility();
+    if (update_widget && item_model_)
+        emit item_model_->columnVisibilityChangedSignal();
 }
 
 /**
@@ -1002,7 +982,7 @@ bool SectionContentTable::columnsHidden() const
 bool SectionContentTable::hasReference (unsigned int row) const
 {
     //obtain original data row
-    unsigned int row_index = getOrCreateTableWidget()->fromProxy(row);
+    unsigned int row_index = fromProxy(row);
 
     const auto& annotation = annotations_.at(row_index);
 
@@ -1014,7 +994,7 @@ bool SectionContentTable::hasReference (unsigned int row) const
 std::string SectionContentTable::reference(unsigned int row) const
 {
     //obtain original data row
-    unsigned int row_index = getOrCreateTableWidget()->fromProxy(row);
+    unsigned int row_index = fromProxy(row);
 
     const auto& annotation = annotations_.at(row_index);
 
@@ -1034,17 +1014,71 @@ void SectionContentTable::showUnused(bool value)
 {
     loginf << "value " << value;
 
-    getOrCreateTableWidget()->showUnused(value);
-
     show_unused_ = value;
+
+    //no proxy yet => it gets the state on creation
+    if (!proxy_model_)
+        return;
+
+    //the shown table keeps its selection over the reset
+    emit item_model_->showUnusedAboutToChangeSignal();
+
+    item_model_->executeAndReset([ & ] () { proxy_model_->showUnused(value); });
 }
 
 /**
  */
 void SectionContentTable::registerCallBack (const std::string& name, const std::function<void()>& func)
 {
+    traced_assert(func);
     traced_assert(!callback_map_.count(name));
-    callback_map_.emplace(name, func);
+
+    CallBack cb;
+    cb.func = func;
+
+    callback_map_.emplace(name, cb);
+}
+
+/**
+ * Registers a callback which needs a file: the table widget asks for it (save dialog), calls func with
+ * the path and shows a failure.
+ */
+void SectionContentTable::registerFileCallBack(const std::string& name,
+                                               const FileRequest& request,
+                                               const FileCallBack& func)
+{
+    traced_assert(func);
+    traced_assert(!callback_map_.count(name));
+
+    CallBack cb;
+    cb.file      = request;
+    cb.file_func = func;
+
+    callback_map_.emplace(name, cb);
+}
+
+/**
+ * Names of the callbacks in menu order.
+ */
+std::vector<std::string> SectionContentTable::callBackNames() const
+{
+    std::vector<std::string> names;
+    names.reserve(callback_map_.size());
+
+    for (const auto& [ name, cb ] : callback_map_)
+        names.push_back(name);
+
+    return names;
+}
+
+/**
+ * Returns the file a callback needs, nullptr for a plain callback.
+ */
+const SectionContentTable::FileRequest* SectionContentTable::callBackFileRequest(const std::string& name) const
+{
+    const auto& cb = callback_map_.at(name);
+
+    return cb.file.has_value() ? &cb.file.value() : nullptr;
 }
 
 /**
@@ -1052,7 +1086,23 @@ void SectionContentTable::registerCallBack (const std::string& name, const std::
 void SectionContentTable::executeCallback(const std::string& name)
 {
     traced_assert(callback_map_.count(name));
-    callback_map_.at(name)();
+
+    const auto& cb = callback_map_.at(name);
+    traced_assert(cb.func);
+
+    cb.func();
+}
+
+/**
+ */
+Result SectionContentTable::executeFileCallback(const std::string& name, const std::string& path)
+{
+    traced_assert(callback_map_.count(name));
+
+    const auto& cb = callback_map_.at(name);
+    traced_assert(cb.file_func);
+
+    return cb.file_func(path);
 }
 
 /**
@@ -1077,14 +1127,14 @@ bool SectionContentTable::clicked(unsigned int row)
 
             if (ok)
             {
-                QApplication::setOverrideCursor(Qt::WaitCursor);
                 {
+                    BusyScope busy(taskResult()->taskManager().appState());
+
                     auto content = viewable.viewable_func();
                     report_->setCurrentViewable(*content, BlockedReload);
 
                     reload_triggered = true;
                 }
-                QApplication::restoreOverrideCursor();
             }
             else
             {
@@ -1148,11 +1198,11 @@ bool SectionContentTable::clicked(unsigned int row)
 
             //show viewable (will now recompute internally if needed)
             //              (might get canceled if the figure is locked)
-            QApplication::setOverrideCursor(Qt::WaitCursor);
             {
+                BusyScope busy(taskResult()->taskManager().appState());
+
                 reload_triggered = figure->view(BlockedReload);
             }
-            QApplication::restoreOverrideCursor();
         }
         else
         {
@@ -1185,44 +1235,11 @@ void SectionContentTable::doubleClicked(unsigned int row)
 }
 
 /**
+ * Start folder of file dialogs.
  */
-void SectionContentTable::customContextMenu(unsigned int row, const QPoint& pos)
+std::string SectionContentTable::lastUsedPath()
 {
-    QMenu menu;
-    if (!taskResult()->customContextMenu(menu, this, row))
-        return;
-
-    menu.exec(pos);
-}
-
-/**
- */
-void SectionContentTable::addActionsToMenu(QMenu* menu)
-{
-    //add general actions
-
-    QAction* unused_action = menu->addAction("Show Unused");
-    unused_action->setCheckable(true);
-    unused_action->setChecked(show_unused_);
-    QObject::connect (unused_action, &QAction::triggered, [ this ] { this->toggleShowUnused(); });
-
-    QAction* copy_action = menu->addAction("Copy Content");
-    QObject::connect (copy_action, &QAction::triggered, [ this ] { this->copyContent(); });
-
-    //add custom callbacks stored in map
-    if (callback_map_.size() > 0)
-    {
-        menu->addSeparator();
-
-        for (auto& cb_it : callback_map_)
-        {
-            QAction* action = menu->addAction(cb_it.first.c_str());
-            QObject::connect(action, &QAction::triggered, [ = ] () { this->executeCallback(cb_it.first); });
-        }
-    }
-
-    //add custom entries provided by task result
-    taskResult()->customMenu(*menu, this);
+    return taskResult()->taskManager().appState().lastUsedPath();
 }
 
 /**
@@ -1251,111 +1268,68 @@ namespace
         }
         return val;
     };
+
+    /// values as one CSV line, semicolon separated
+    std::string csvLine(const std::vector<std::string>& values)
+    {
+        std::string line;
+
+        for (size_t i = 0; i < values.size(); ++i)
+        {
+            if (i > 0)
+                line += ";";
+
+            line += quoteCSV(values[ i ]);
+        }
+
+        return line + "\n";
+    }
 }
 
 /**
+ * All shown rows as CSV text (semicolon separated) with the headings, in the shown order.
  */
-void SectionContentTable::copyContent()
+std::string SectionContentTable::csvText() const
 {
-    loginf;
-
-    std::stringstream ss;
-
-    auto proxy_headings = proxyHeadings();
-    unsigned int num_cols = proxy_headings.size();
-
-    // headings
-    for (unsigned int cnt=0; cnt < num_cols; ++cnt)
-    {
-        if (cnt == 0)
-            ss << quoteCSV(proxy_headings.at(cnt));
-        else
-            ss <<  ";" << quoteCSV(proxy_headings.at(cnt));
-    }
-    ss << "\n";
+    std::string csv = csvLine(proxyHeadings());
 
     unsigned int num_rows = numProxyRows();
 
-    nlohmann::json row_data;
+    for (unsigned int row = 0; row < num_rows; ++row)
+        csv += rowCSV(row, false);
 
-    for (unsigned int row=0; row < num_rows; ++row)
-    {
-        row_data = exportProxyContent(row, ReportExportMode::CSV);
-        traced_assert(row_data.is_array());
-        traced_assert(row_data.size() == num_cols);
-
-        for (unsigned int cnt=0; cnt < num_cols; ++cnt)
-        {
-            const auto& d = row_data.at(cnt);
-            traced_assert(d.is_string());
-
-            if (cnt == 0)
-                ss << quoteCSV(d.get<std::string>());
-            else
-                ss <<  ";" << quoteCSV(d.get<std::string>());
-        }
-        ss << "\n";
-    }
-
-    QApplication::clipboard()->setText(ss.str().c_str());
+    return csv;
 }
 
 /**
+ * A shown row as CSV text (semicolon separated), optionally with the headings.
  */
-void SectionContentTable::copySelectedRow(bool export_headings)
+std::string SectionContentTable::rowCSV(unsigned int proxy_row, bool export_headings) const
 {
-    loginf;
+    if (proxy_row >= numProxyRows())
+        return {};
 
-    auto w = tableWidget();
-    if (!w || !w->tableView())
-        return;
-
-    auto selection_model = w->tableView()->selectionModel();
-    if (!selection_model)
-        return;
-
-    auto selected_rows = selection_model->selectedRows();
-    if (selected_rows.isEmpty())
-        return;
-
-    int proxy_row = selected_rows.first().row();
-    if (proxy_row < 0 || (unsigned int)proxy_row >= numProxyRows())
-        return;
-
-    std::stringstream ss;
-
-    auto proxy_headings = proxyHeadings();
-    unsigned int num_cols = proxy_headings.size();
+    std::string csv;
 
     if (export_headings)
-    {
-        for (unsigned int cnt = 0; cnt < num_cols; ++cnt)
-        {
-            if (cnt == 0)
-                ss << quoteCSV(proxy_headings.at(cnt));
-            else
-                ss << ";" << quoteCSV(proxy_headings.at(cnt));
-        }
-        ss << "\n";
-    }
+        csv += csvLine(proxyHeadings());
 
-    nlohmann::json row_data = exportProxyContent((unsigned int)proxy_row, ReportExportMode::CSV);
+    nlohmann::json row_data = exportProxyContent(proxy_row, ReportExportMode::CSV);
     traced_assert(row_data.is_array());
-    traced_assert(row_data.size() == num_cols);
+    traced_assert(row_data.size() == numProxyColumns());
 
-    for (unsigned int cnt = 0; cnt < num_cols; ++cnt)
+    std::vector<std::string> values;
+    values.reserve(row_data.size());
+
+    for (const auto& d : row_data)
     {
-        const auto& d = row_data.at(cnt);
         traced_assert(d.is_string());
-
-        if (cnt == 0)
-            ss << quoteCSV(d.get<std::string>());
-        else
-            ss << ";" << quoteCSV(d.get<std::string>());
+        values.push_back(d.get<std::string>());
     }
-    ss << "\n";
 
-    QApplication::clipboard()->setText(ss.str().c_str());
+    csv += csvLine(values);
+
+    return csv;
 }
 
 /**
@@ -1633,23 +1607,79 @@ Result SectionContentTable::toJSONDocument_impl(nlohmann::json& j,
 }
 
 /**
+ * View state of the table itself (sorting, show unused, column groups), written without a widget. The state of
+ * a shown table widget (scroll positions, selection) is kept by the report UI.
  */
 nlohmann::json SectionContentTable::jsonConfig() const
 {
-    if (table_widget_)
-        return table_widget_->jsonConfig();
+    //the user's sorting is held by the proxy, without one the default sorting applies
+    int           sort_column = sortable_ ? (int)sort_column_ : -1;
+    Qt::SortOrder sort_order  = sort_order_;
 
-    return nlohmann::json();
+    if (proxy_model_)
+    {
+        sort_column = proxy_model_->sortColumn();
+        sort_order  = proxy_model_->sortOrder();
+    }
+
+    nlohmann::json j;
+
+    j[ FieldSortOrder        ] = (sort_order == Qt::AscendingOrder ? "ascending" : "descending");
+    j[ FieldSortColumn       ] = sort_column;
+    j[ FieldConfigShowUnused ] = show_unused_;
+
+    if (!column_groups_.empty())
+    {
+        std::vector<bool> col_group_states;
+        col_group_states.reserve(column_groups_.size());
+
+        for (const auto& [ name, col_group ] : column_groups_)
+            col_group_states.push_back(col_group.enabled);
+
+        j[ FieldConfigColGroupStates ] = col_group_states;
+    }
+
+    return j;
 }
 
 /**
+ * Restores the view state of the table written by jsonConfig(), without a widget.
  */
 bool SectionContentTable::configure(const nlohmann::json& j)
 {
-    if (!table_widget_)
-        return true; // no table widget, nothing to configure
+    if (!j.contains(FieldSortOrder) ||
+        !j.contains(FieldSortColumn))
+        return false;
 
-    return table_widget_->configure(j);
+    //first, the sorting refers to the shown rows. optional, older configs lack it.
+    if (j.contains(FieldConfigShowUnused))
+    {
+        bool show_unused = j[ FieldConfigShowUnused ].get<bool>();
+        if (show_unused != show_unused_)
+            showUnused(show_unused);
+    }
+
+    int           sort_column    = j[ FieldSortColumn ];
+    std::string   sort_order_str = j[ FieldSortOrder ];
+    Qt::SortOrder sort_order     = (sort_order_str == "ascending" ? Qt::AscendingOrder : Qt::DescendingOrder);
+
+    bool valid_sorting = sort_column >= 0 && sort_column < (int)num_columns_;
+    proxyModel()->sort(valid_sorting ? sort_column : -1, sort_order);
+
+    //column groups, in the order of jsonConfig()
+    if (j.contains(FieldConfigColGroupStates) && j.at(FieldConfigColGroupStates).is_array())
+    {
+        const auto& states = j.at(FieldConfigColGroupStates);
+
+        if (states.size() != column_groups_.size())
+            return false;
+
+        size_t i = 0;
+        for (const auto& [ name, col_group ] : column_groups_)
+            enableColumnGroup(name, states.at(i++).get<bool>());
+    }
+
+    return true;
 }
 
 /**
@@ -1881,11 +1911,7 @@ nlohmann::json SectionContentTable::exportProxyContent(unsigned int row,
                                                        ReportExportMode mode,
                                                        bool* ok) const
 {
-    auto w = getOrCreateTableWidget();
-    traced_assert(w);
-
-    auto proxy_model = w->proxyModel();
-    traced_assert(proxy_model);
+    auto proxy_model = proxyModel();
 
     auto index = proxy_model->index(row, col);
     traced_assert(index.isValid());
@@ -1954,7 +1980,7 @@ boost::optional<std::vector<nlohmann::json>> SectionContentTable::exportProxyCon
  */
 unsigned int SectionContentTable::numProxyRows() const
 {
-    return getOrCreateTableWidget()->proxyModel()->rowCount();
+    return proxyModel()->rowCount();
 }
 
 /**
@@ -2166,686 +2192,6 @@ void SectionContentTableModel::executeAndReset(const std::function<void()>& func
     func();
 
     endResetModel();
-}
-
-/***************************************************************************************************
- * SectionContentTableWidget
- ***************************************************************************************************/
-
-const int SectionContentTableWidget::DoubleClickCheckIntervalMSecs = 300;
-const int SectionContentTableWidget::MaxVisibleRows                = 20;
-
-const std::string SectionContentTableWidget::FieldConfigSortColumn  = SectionContentTable::FieldSortColumn;
-const std::string SectionContentTableWidget::FieldConfigSortOrder   = SectionContentTable::FieldSortOrder;
-const std::string SectionContentTableWidget::FieldConfigScrollPosV  = "scroll_pos_v";
-const std::string SectionContentTableWidget::FieldConfigScrollPosH  = "scroll_pos_h";
-const std::string SectionContentTableWidget::FieldConfigShowUnused  = "show_unused";
-const std::string SectionContentTableWidget::FieldConfigSelectedRow = "selected_row";
-const std::string SectionContentTableWidget::FieldColGroupStates    = "col_group_states";
-
-/**
- */
-SectionContentTableWidget::SectionContentTableWidget(SectionContentTable* content_table, 
-                                                     bool show_unused,
-                                                     int sort_column,
-                                                     Qt::SortOrder sort_order,
-                                                     QWidget* parent)
-:   QWidget       (parent       )
-,   content_table_(content_table)
-,   sort_column_  (sort_column  )
-,   sort_order_   (sort_order   )
-{
-    traced_assert(content_table_);
-
-    UI_TEST_OBJ_NAME(this, QString::fromStdString("Table " + content_table_->name() + " Content"));
-
-    QVBoxLayout* main_layout = new QVBoxLayout();
-    setLayout(main_layout);
-
-    QHBoxLayout* upper_layout  = new QHBoxLayout();
-
-    QLabel* table_label = new QLabel(("Table: " + content_table_->name()).c_str());
-    UI_TEST_OBJ_NAME(table_label, QString::fromStdString("Table " + content_table_->name() + " Label"));
-    upper_layout->addWidget(table_label);
-    upper_layout->addStretch();
-    
-    const auto& col_groups = content_table->columnGroups();
-
-    if (!col_groups.empty())
-    {
-        col_group_toolbar_ = new QToolBar;
-        col_group_toolbar_->setIconSize(UI_ICON_SIZE);
-
-        upper_layout->addWidget(col_group_toolbar_);
-    }
-
-    upper_layout->addStretch();
-
-    options_button_ = new QPushButton;
-    UI_TEST_OBJ_NAME(options_button_, QString::fromStdString("Table " + content_table_->name() + " Options Button"));
-    options_button_->setStyleSheet("QPushButton::menu-indicator { image: none; }");
-    options_button_->setIcon(Utils::Files::IconProvider::getIcon("edit.png"));
-    options_button_->setFixedSize(UI_ICON_SIZE); 
-    options_button_->setFlat(UI_ICON_BUTTON_FLAT);
-
-    options_menu_.reset(new PopupMenu(options_button_));
-    options_menu_->setPreShowCallback([ = ] () { this->updateOptionsMenu(); });
-
-    upper_layout->addWidget(options_button_);
-
-    main_layout->addLayout(upper_layout);
-
-    table_view_ = new QTableView;
-    UI_TEST_OBJ_NAME(table_view_, QString::fromStdString("Table " + content_table->name()));
-
-    model_ = new SectionContentTableModel(content_table, this);
-
-    proxy_model_ = new TableQSortFilterProxyModel(this);
-    proxy_model_->showUnused(show_unused);
-    proxy_model_->setSourceModel(model_);
-
-    table_view_->setModel(proxy_model_);
-
-    if (sort_column >= 0)
-    {
-        table_view_->setSortingEnabled(true);
-        table_view_->sortByColumn(sort_column, sort_order);
-    }
-
-    table_view_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table_view_->setSelectionMode(QAbstractItemView::SingleSelection);
-    table_view_->horizontalHeader()->resizeSections(QHeaderView::ResizeToContents);
-    table_view_->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    table_view_->setContextMenuPolicy(Qt::CustomContextMenu);
-    table_view_->setWordWrap(true);
-    table_view_->setFocusPolicy(Qt::StrongFocus);
-
-    table_view_->reset();
-
-    connect(table_view_, &QTableView::customContextMenuRequested,
-            this, &SectionContentTableWidget::customContextMenu);
-    connect(table_view_->selectionModel(), &QItemSelectionModel::currentRowChanged,
-            this, &SectionContentTableWidget::clicked);
-    connect(table_view_, &QTableView::pressed,
-            this, &SectionContentTableWidget::clicked);
-    connect(table_view_, &QTableView::doubleClicked,
-            this, &SectionContentTableWidget::doubleClicked);
-
-    connect(table_view_->verticalScrollBar(), &QScrollBar::rangeChanged,
-            this, &SectionContentTableWidget::updateScrollBarV);
-    connect(table_view_->horizontalScrollBar(), &QScrollBar::rangeChanged,
-            this, &SectionContentTableWidget::updateScrollBarH);
-
-    //a reset clears the selection (on-demand rows loaded, show unused toggled)
-    connect(proxy_model_, &QAbstractItemModel::modelReset,
-            this, &SectionContentTableWidget::applyPendingSelection);
-
-    auto copy_row_shortcut = new QShortcut(QKeySequence::Copy, table_view_);
-    copy_row_shortcut->setContext(Qt::WidgetShortcut);
-    connect(copy_row_shortcut, &QShortcut::activated,
-            this, [this]() { content_table_->copySelectedRow(false); });
-    
-    //    if (num_columns_ > 5)
-    //        table_view_->horizontalHeader()->setMaximumSectionSize(150);
-    
-    resizeContent();
-
-    table_view_->verticalScrollBar()->installEventFilter(this);
-    table_view_->horizontalScrollBar()->installEventFilter(this);
-
-    main_layout->addWidget(table_view_);
-
-    click_action_timer_.setSingleShot(true);
-    click_action_timer_.setInterval(DoubleClickCheckIntervalMSecs);
-
-    QObject::connect(&click_action_timer_, &QTimer::timeout, this, &SectionContentTableWidget::performClickAction);
-
-    updateToolBar();
-}
-
-/**
- */
-SectionContentTableWidget::~SectionContentTableWidget()
-{
-}
-
-/**
- */
-void SectionContentTableWidget::showUnused(bool show)
-{
-    auto func = [ this, show ] ()
-    {
-        this->proxy_model_->showUnused(show);
-    };
-
-    //selected again after the reset, if still shown
-    int selected_row = selectedRow();
-    if (selected_row >= 0)
-        pending_selected_row_ = selected_row;
-
-    model_->executeAndReset(func);
-}
-
-/**
- */
-void SectionContentTableWidget::resizeContent()
-{
-    table_view_->resizeColumnsToContents();
-    table_view_->resizeRowsToContents();
-
-    // Size the table to its content height (header + rows) so it neither gets
-    // compressed to a few pixels in a busy section nor balloons to fill the
-    // pane when nearly empty. Capped at a row limit; beyond that the table
-    // scrolls internally rather than growing without bound. Recomputed here,
-    // as an on-demand table gets its rows after the widget was created.
-    const int rows  = proxy_model_->rowCount();
-    const int row_h = rows > 0
-        ? std::max(table_view_->verticalHeader()->sectionSize(0),
-                   table_view_->verticalHeader()->defaultSectionSize())
-        : table_view_->verticalHeader()->defaultSectionSize();
-    const int hdr_h = table_view_->horizontalHeader()->sizeHint().height();
-
-    const int body_rows = std::min(rows, MaxVisibleRows);
-    // Total height of the (capped) rows; use the exact sum when within cap.
-    const int rows_h = (rows <= MaxVisibleRows)
-        ? table_view_->verticalHeader()->length()
-        : body_rows * row_h;
-    const int hbar   = table_view_->horizontalScrollBar()->sizeHint().height();
-    const int total  = hdr_h + rows_h + hbar + 2 * table_view_->frameWidth() + 2;
-
-    // Fix the height to the content so the section lays the table out at its
-    // natural size rather than stretching or squeezing it.
-    table_view_->setMinimumHeight(total);
-    table_view_->setMaximumHeight(total);
-}
-
-/**
- */
-void SectionContentTableWidget::updateColumnVisibility()
-{
-    for (unsigned int c = 0; c < content_table_->numColumns(); ++c)
-    {
-        logdbg << "column " << c << " visible: " << content_table_->columnVisible(c);
-        table_view_->setColumnHidden(c, !content_table_->columnVisible(c));
-    }
-}
-
-/**
- */
-void SectionContentTableWidget::updateToolBar()
-{
-    if (!col_group_toolbar_)
-        return;
-
-    col_group_toolbar_->clear();
-
-    const auto& col_groups = content_table_->columnGroups();
-
-    for (const auto& col_group : col_groups)
-    {
-        auto action = col_group_toolbar_->addAction(QString::fromStdString(col_group.first));
-        action->setCheckable(true);
-        action->setChecked(col_group.second.enabled);
-
-        std::string name          = col_group.first;
-        auto        content_table = content_table_;
-
-        auto cb = [ content_table, name ] (bool ok)
-        {
-            content_table->enableColumnGroup(name, ok);
-        };
-
-        connect(action, &QAction::toggled, cb);
-    }
-}
-
-/**
- */
-SectionContentTableModel* SectionContentTableWidget::itemModel()
-{
-    return model_;
-}
-
-/**
- */
-const SectionContentTableModel* SectionContentTableWidget::itemModel() const
-{
-    return model_;
-}
-
-/**
- */
-TableQSortFilterProxyModel* SectionContentTableWidget::proxyModel()
-{
-    return proxy_model_;
-}
-
-/**
- */
-const TableQSortFilterProxyModel* SectionContentTableWidget::proxyModel() const
-{
-    return proxy_model_;
-}
-
-/**
- */
-QTableView* SectionContentTableWidget::tableView()
-{
-    return table_view_;
-}
-
-/**
- */
-const QTableView* SectionContentTableWidget::tableView() const
-{
-    return table_view_;
-}
-
-/**
- * Returns the original data row from the given proxy model's row.
- */
-int SectionContentTableWidget::fromProxy(int proxy_row) const
-{
-    traced_assert(proxy_row < proxy_model_->rowCount());
-    traced_assert(proxy_row < (int)content_table_->numRows());
-
-    QModelIndex index = proxy_model_->index(proxy_row, 0);
-    traced_assert(index.isValid());
-
-    auto const source_index = proxy_model_->mapToSource(index);
-    traced_assert(source_index.isValid());
-
-    unsigned int row_index = source_index.row();
-
-    return row_index;
-}
-
-/**
- */
-void SectionContentTableWidget::clicked(const QModelIndex& index)
-{
-    //restored selection, not a click of the user
-    if (restoring_selection_)
-        return;
-
-    loginf;
-
-    if (!index.isValid())
-    {
-        loginf << "invalid index";
-        return;
-    }
-
-    if (QApplication::mouseButtons() & Qt::RightButton)
-    {
-        loginf << "RMB click ignored";
-        return;
-    }
-
-    auto const source_index = proxy_model_->mapToSource(index);
-    traced_assert(source_index.isValid());
-
-    traced_assert(source_index.row() >= 0);
-    traced_assert(source_index.row() < (int)content_table_->numRows());
-
-    last_clicked_row_index_ = source_index.row();
-
-    //fire timer to perform delayed click action
-    click_action_timer_.start();
-}
-
-/**
- */
-void SectionContentTableWidget::performClickAction()
-{
-    loginf;
-
-    //double click did not interrupt click action => perform
-    if (!last_clicked_row_index_.has_value())
-        return;
-
-    unsigned int row_index = last_clicked_row_index_.value();
-    last_clicked_row_index_.reset();
-
-    //pass row to table and potentially trigger a viewable
-    bool viewable_triggered = content_table_->clicked(row_index);
-
-    //regain focus lost during potential reload
-    if (viewable_triggered)
-    {
-        QApplication::processEvents();
-        table_view_->setFocus();
-    }
-}
-
-/**
- */
-void SectionContentTableWidget::doubleClicked(const QModelIndex& index)
-{
-    loginf;
-
-    //double click detected => interrupt any previously triggered click action
-    click_action_timer_.stop();
-
-    if (!index.isValid())
-    {
-        loginf << "invalid index";
-        return;
-    }
-
-    auto const source_index = proxy_model_->mapToSource(index);
-    traced_assert(source_index.isValid());
-
-    traced_assert(source_index.row() >= 0);
-    traced_assert(source_index.row() < (int)content_table_->numRows());
-
-    loginf << "row " << source_index.row();
-
-    unsigned int row_index = source_index.row();
-
-    //pass row to table
-    content_table_->doubleClicked(row_index);
-}
-
-/**
- */
-void SectionContentTableWidget::customContextMenu(const QPoint& p)
-{
-    logdbg;
-
-    QModelIndex index = table_view_->indexAt(p);
-    if (!index.isValid())
-        return;
-
-    auto const source_index = proxy_model_->mapToSource(index);
-    traced_assert(source_index.isValid());
-
-    loginf << "row " << index.row() << " src " << source_index.row();
-
-    traced_assert(source_index.row() >= 0);
-    traced_assert(source_index.row() < (int)content_table_->numRows());
-
-    unsigned int row_index = source_index.row();
-
-    auto pos = table_view_->viewport()->mapToGlobal(p);
-
-    //pass row to table
-    content_table_->customContextMenu(row_index, pos);
-}
-
-/**
- */
-void SectionContentTableWidget::updateOptionsMenu()
-{
-    if (!options_menu_ || 
-        !content_table_)
-        return;
-
-    options_menu_->clear();
-    content_table_->addActionsToMenu(options_menu_.get());
-
-    const auto& col_groups = content_table_->columnGroups();
-
-    if (col_groups.size() > 0)
-    {
-        if (options_menu_->actions().count() > 0)
-            options_menu_->addSeparator();
-
-        auto column_menu = options_menu_->addMenu("Edit Columns");
-
-        for (const auto& col_group : col_groups)
-        {
-            auto action = column_menu->addAction(QString::fromStdString(col_group.first));
-            action->setCheckable(true);
-            action->setChecked(col_group.second.enabled);
-
-            std::string group_name    = col_group.first;
-            auto        content_table = content_table_;
-
-            auto cb = [ this, content_table, group_name ] (bool ok)
-            {
-                content_table->enableColumnGroup(group_name, ok);
-                this->updateToolBar();
-            };
-
-            connect(action, &QAction::toggled, cb);
-        }
-    }
-}
-
-/**
- */
-void SectionContentTableWidget::updateScrollBarV()
-{
-    //loginf;
-
-    //on-demand rows not loaded yet => the range is not final. complete_ is only set by an on-demand load.
-    if (content_table_->isOnDemand() && !content_table_->isComplete())
-        return;
-
-    //loginf << "applying new scroll limit: "
-    //       << "v = " << (scroll_pos_v_.has_value() ? scroll_pos_v_.value() : -1);
-
-    //configure vertical scroll bar position
-    if (scroll_pos_v_.has_value() && scroll_pos_v_.value() > 0 && table_view_->verticalScrollBar()->isVisible())
-    {
-        loginf << "applying v limit " << scroll_pos_v_.value();
-        table_view_->verticalScrollBar()->setValue(scroll_pos_v_.value());
-        scroll_pos_v_.reset();
-    }
-}
-
-/**
- */
-void SectionContentTableWidget::updateScrollBarH()
-{
-    //loginf;
-
-    //on-demand rows not loaded yet => the range is not final. complete_ is only set by an on-demand load.
-    if (content_table_->isOnDemand() && !content_table_->isComplete())
-        return;
-
-    //loginf << "applying new scroll limit: "
-    //      << "h = " << (scroll_pos_h_.has_value() ? scroll_pos_h_.value() : -1);
-
-    //configure horizontal scroll bar position
-    if (scroll_pos_h_.has_value() && scroll_pos_h_.value() > 0 && table_view_->horizontalScrollBar()->isVisible())
-    {
-        loginf << "applying h limit " << scroll_pos_h_.value();
-        table_view_->horizontalScrollBar()->setValue(scroll_pos_h_.value());
-        scroll_pos_h_.reset();
-    }
-}
-
-/**
- * Source row of the selected row, -1 if none. Independent of sorting and the show unused filter.
- */
-int SectionContentTableWidget::selectedRow() const
-{
-    const auto rows = table_view_->selectionModel()->selectedRows();
-    if (rows.empty())
-        return -1;
-
-    const auto source_index = proxy_model_->mapToSource(rows.front());
-
-    return source_index.isValid() ? source_index.row() : -1;
-}
-
-/**
- * Selects the pending source row once its row exists, dropped if it is not shown. No click action and
- * no scrolling to it, the scroll positions are restored on their own.
- */
-void SectionContentTableWidget::applyPendingSelection()
-{
-    if (!pending_selected_row_.has_value())
-        return;
-
-    //on-demand rows not loaded yet => the reset which adds them calls again
-    if (content_table_->isOnDemand() && !content_table_->isComplete())
-        return;
-
-    const int row = pending_selected_row_.value();
-    pending_selected_row_.reset();
-
-    if (row < 0 || row >= model_->rowCount(QModelIndex()))
-        return;
-
-    const QModelIndex proxy_index = proxy_model_->mapFromSource(model_->index(row, 0, QModelIndex()));
-    if (!proxy_index.isValid())
-        return;
-
-    const bool auto_scroll = table_view_->hasAutoScroll();
-    table_view_->setAutoScroll(false);
-    restoring_selection_ = true;
-
-    table_view_->selectionModel()->setCurrentIndex(proxy_index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-
-    restoring_selection_ = false;
-    table_view_->setAutoScroll(auto_scroll);
-}
-
-/**
- */
-int SectionContentTableWidget::scrollPosV() const
-{
-    if (table_view_ && table_view_->verticalScrollBar()->isVisible())
-        return table_view_->verticalScrollBar()->value();
-    
-    return -1;
-}
-
-/**
- */
-int SectionContentTableWidget::scrollPosH() const
-{
-    if (table_view_ && table_view_->horizontalScrollBar()->isVisible())
-        return table_view_->horizontalScrollBar()->value();
-    
-    return -1;
-}
-
-/**
- */
-bool SectionContentTableWidget::eventFilter(QObject *watched, QEvent *event)
-{
-    //react on showing the scroll bars
-    if (table_view_ && watched == table_view_->verticalScrollBar() && event->type() == QEvent::Show)
-        updateScrollBarV();
-    if (table_view_ && watched == table_view_->horizontalScrollBar() && event->type() == QEvent::Show)
-        updateScrollBarH();
-
-    return false;
-}
-
-/**
- */
-nlohmann::json SectionContentTableWidget::jsonConfig() const
-{
-    if (!table_view_)
-        return nlohmann::json();
-
-    nlohmann::json j;
-
-    //current sorting of the proxy, the user may have sorted by another column via the header
-    j[ FieldConfigSortOrder  ] = (proxy_model_->sortOrder() == Qt::AscendingOrder ? "ascending" : "descending");
-    j[ FieldConfigSortColumn ] = proxy_model_->sortColumn();
-    j[ FieldConfigScrollPosV ] = scrollPosV();
-    j[ FieldConfigScrollPosH ] = scrollPosH();
-    j[ FieldConfigShowUnused  ] = proxy_model_->showUnused();
-    j[ FieldConfigSelectedRow ] = selectedRow();
-
-    //store column group states
-    if (col_group_toolbar_)
-    {
-        int na = col_group_toolbar_->actions().count();
-
-        std::vector<bool> col_group_states(na);
-        for (int i = 0; i < na; ++i)
-            col_group_states[ i ] = col_group_toolbar_->actions().at(i)->isChecked();
-
-        j[ FieldColGroupStates ] = col_group_states;
-    }
-
-    return j;
-}
-
-/**
- */
-bool SectionContentTableWidget::configure(const nlohmann::json& j)
-{
-    if (!table_view_)
-        return true; // no table view, nothing to configure
-
-    if (!j.contains(FieldConfigSortOrder) ||
-        !j.contains(FieldConfigSortColumn) ||
-        !j.contains(FieldConfigScrollPosV) ||
-        !j.contains(FieldConfigScrollPosH))
-    {
-        return false;
-    }
-
-    int           sort_column    = j[FieldConfigSortColumn];
-    std::string   sort_order_str = j[FieldConfigSortOrder];   
-    Qt::SortOrder sort_order     = (sort_order_str == "ascending" ? Qt::AscendingOrder : Qt::DescendingOrder);
-    int           scroll_pos_v   = j[FieldConfigScrollPosV];
-    int           scroll_pos_h   = j[FieldConfigScrollPosH];
-
-    //first, the sorting and the scroll positions refer to the shown rows. optional, older configs lack it.
-    if (j.contains(FieldConfigShowUnused))
-    {
-        bool show_unused = j[FieldConfigShowUnused].get<bool>();
-        if (show_unused != content_table_->showUnused())
-            content_table_->showUnused(show_unused);
-    }
-
-    //configure sorting
-    bool valid_sorting = sort_column >= 0 && sort_column < table_view_->model()->columnCount();
-    table_view_->setSortingEnabled(valid_sorting);
-    table_view_->sortByColumn(valid_sorting ? sort_column : -1, sort_order);
-
-    //selected row, before the scroll positions. optional, older configs lack it.
-    if (j.contains(FieldConfigSelectedRow) && j[FieldConfigSelectedRow].get<int>() >= 0)
-    {
-        pending_selected_row_ = j[FieldConfigSelectedRow].get<int>();
-        applyPendingSelection();
-    }
-
-    //configure vertical scroll bar position for later usage
-    if (scroll_pos_v >= 0)
-        scroll_pos_v_ = scroll_pos_v;
-
-    //configure horizontal scroll bar position for later usage
-    if (scroll_pos_h >= 0)
-        scroll_pos_h_ = scroll_pos_h;
-
-    //restore column group states
-    if (j.contains(FieldColGroupStates) && 
-        j.at(FieldColGroupStates).is_array() &&
-        col_group_toolbar_)
-    {
-        const auto& states = j.at(FieldColGroupStates);
-        int n = (int)states.size();
-
-        if (n != col_group_toolbar_->actions().count())
-            return false;
-
-        for (int i = 0; i < n; ++i)
-        {
-            std::string name = col_group_toolbar_->actions().at(i)->text().toStdString();
-            if (!content_table_->hasColumnGroup(name))
-                return false;
-
-            content_table_->enableColumnGroup(name, states.at(i).get<bool>());
-        }
-
-        updateToolBar();
-    }
-
-    //try update the scroll bars in case they are already ready
-    updateScrollBarV();
-    updateScrollBarH();
-
-    return true;
 }
 
 }

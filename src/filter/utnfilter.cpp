@@ -166,8 +166,7 @@ DBFilterWidget* UTNFilter::createWidget()
 
 void UTNFilter::reset()
 {
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 void UTNFilter::saveViewPointConditions (nlohmann::json& filters)
@@ -193,8 +192,7 @@ void UTNFilter::loadViewPointConditions (const nlohmann::json& filters)
 
     updateUTNSFromStr(utns_str_);
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 std::string UTNFilter::utns() const

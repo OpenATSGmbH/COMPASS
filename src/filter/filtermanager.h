@@ -37,7 +37,6 @@ class DataSourcesFilter;
 class DBContentManager;
 class DBInterface;
 namespace context { class DBContextManager; }
-class FilterManagerWidget;
 class ViewableDataConfig;
 class Buffer;
 
@@ -53,6 +52,12 @@ class COMPASS_FILTER_API FilterManager : public QObject, public Configurable, pu
     Q_OBJECT
 signals:
     void changedFiltersSignal();
+
+    // for the filter widgets
+    void filterChangedSignal(DBFilter* filter, DBFilter::Change change);
+    void useFiltersChangedSignal();
+    void databaseOpenedSignal();
+    void databaseClosedSignal();
 
 public slots:
 
@@ -102,7 +107,7 @@ public:
     // resets all filters
     void reset();
 
-    FilterManagerWidget* widget();
+    void filterChanged(DBFilter& filter, DBFilter::Change change); // emits filterChangedSignal
 
     void sortFilters();
 
@@ -132,8 +137,6 @@ protected:
     // database id, resets if changed
     std::string db_id_;
     bool use_filters_{false};
-
-    FilterManagerWidget* widget_{nullptr};
 
     std::vector<std::unique_ptr<DBFilter>> filters_;
 

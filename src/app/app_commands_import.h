@@ -22,7 +22,7 @@
 
 class CompassRoot;
 
-namespace main_window
+namespace app_commands
 {
 // import_view_points
 struct RTCommandImportViewPointsFile : public rtcommand::RTCommand

@@ -120,21 +120,21 @@ DBContextConflictDialog::DBContextConflictDialog(const std::string& context_name
 void DBContextConflictDialog::useFileSlot()
 {
     loginf << "user chose: use configuration";
-    resolution_ = UseFile;
+    resolution_ = ContextConflictResolution::UseFile;
     accept();
 }
 
 void DBContextConflictDialog::useDatabaseSlot()
 {
     loginf << "user chose: use database definition";
-    resolution_ = UseDatabase;
+    resolution_ = ContextConflictResolution::UseDatabase;
     accept();
 }
 
 void DBContextConflictDialog::mergeSlot()
 {
     loginf << "user chose: merge (not yet implemented)";
-    resolution_ = Merge;
+    resolution_ = ContextConflictResolution::Merge;
     accept();
 }
 

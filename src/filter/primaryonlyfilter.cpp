@@ -169,8 +169,7 @@ DBFilterWidget* PrimaryOnlyFilter::createWidget()
 
 void PrimaryOnlyFilter::reset()
 {
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 void PrimaryOnlyFilter::saveViewPointConditions (nlohmann::json& filters)

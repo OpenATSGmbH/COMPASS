@@ -32,12 +32,9 @@
 #include "report/sectioncontenttext.h"
 
 #include "async.h"
+#include "appstate.h"
+#include "appui.h"
 //#include "util/stringmat.h"
-
-#include <QApplication>
-#include <QThread>
-#include <QProgressDialog>
-#include <QLabel>
 
 #include "tbbhack.h"
 
@@ -319,11 +316,13 @@ void EvaluationData::finalize ()
 
     unsigned int num_targets = target_data_.size();
 
-    QApplication::setOverrideCursor(Qt::WaitCursor);
+    AppState& app_state = calculator_.manager().appState();
+
     {
+        BusyScope busy(app_state);
+
         calculator_.updateSectorLayers();
     }
-    QApplication::restoreOverrideCursor();
 
     if (!num_targets)
     {
@@ -333,7 +332,7 @@ void EvaluationData::finalize ()
     {
         auto task = [&] (int cnt) { target_data_[cnt].finalize(); return true; };
 
-        Utils::Async::waitDialogAsyncArray(task, (int) num_targets, "Finalizing data");
+        Utils::Async::waitDialogAsyncArray(app_state, task, (int) num_targets, "Finalizing data");
 
         // single thread for testing
         // for (unsigned int cnt=0; cnt < num_targets; cnt++)

@@ -25,6 +25,10 @@ target_sources(compass_gui
         "${CMAKE_CURRENT_LIST_DIR}/noscrollqspinbox.h"
         "${CMAKE_CURRENT_LIST_DIR}/styledlabel.h"
         "${CMAKE_CURRENT_LIST_DIR}/test_plot.h"
+        "${CMAKE_CURRENT_LIST_DIR}/progressview.h"
+        "${CMAKE_CURRENT_LIST_DIR}/widgetappui.h"
+        "${CMAKE_CURRENT_LIST_DIR}/asynctaskdialog.h"
+        "${CMAKE_CURRENT_LIST_DIR}/rtcommand_shell.h"
     PRIVATE
         "${CMAKE_CURRENT_LIST_DIR}/apppalette.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/autoresumedialog.cpp"
@@ -41,7 +45,13 @@ target_sources(compass_gui
         "${CMAKE_CURRENT_LIST_DIR}/timewindowdialog.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/styledlabel.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/test_plot.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/progressview.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/widgetappui.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/asynctaskdialog.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/rtcommand_shell.cpp"
 )
+
+include("${CMAKE_CURRENT_LIST_DIR}/uitest/CMakeLists.txt")
 
 target_include_directories(compass_gui PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
 
@@ -50,6 +60,7 @@ target_link_libraries(compass_gui
         compass_core
         Qt5::Widgets
         Qt5::Charts
+        Qt5::Test # uitest/ui_test_event_injections.cpp (QTest key and mouse events)
 )
 
 compass_automoc(compass_gui)

@@ -5,7 +5,7 @@ Several command line options have been added to allow for semi-automated running
 
 \includegraphics[width=0.5cm]{../../data/icons/hint.png} Please note that configuration of the application still has to be performed using the GUI, therefore it is required to set up the application correctly before command line options can be used successfully.\\
 
-\includegraphics[width=0.5cm]{../../data/icons/hint.png} Please also note that error or warning messages (or related confirmations) will still halt the automatic running of tasks, to ensure that the user is always aware of occurring issues. \\
+\includegraphics[width=0.5cm]{../../data/icons/hint.png} Please also note that error or warning messages (or related confirmations) will still halt the automatic running of tasks, to ensure that the user is always aware of occurring issues. Without a user interface (see \nameref{sec:command_line_headless}) no messages are shown, they are written to the log file. \\
 
 To get a list of available command line options use e.g.:
 \begin{lstlisting}
@@ -20,6 +20,9 @@ compass_client.exe --help
 \begin{lstlisting}
 Allowed options:
   --help                                shows this help message
+  --headless                            runs without a user interface (no main
+                                        window, no views, no display needed),
+                                        requires --quit or --open_rt_cmd_port
   -r [ --reset ]                        resets the user configuration and data
   --override_cfg_path arg               overrides 'default' config subfolder to
                                         other value, e.g. 'org'
@@ -172,6 +175,10 @@ Allowed options:
 If additional command line options are wanted please contact the author.
 
 \subsection{Options}
+
+\subsubsection{-{}-headless}
+
+Runs the application without a user interface, see \nameref{sec:command_line_headless}. Needs one of \texttt{-{}-quit} (batch run) or \texttt{-{}-open\_rt\_cmd\_port} (remote control).
 
 \subsubsection{-{}-reset}
 
@@ -507,7 +514,50 @@ Enables expert mode for the session. This grants edit access to the Show DBConte
 
 Disables Qt high-DPI scaling. On some systems (e.g. AlmaLinux 9.7 with GNOME) the reported DPI is inflated, causing a double-sized UI. This flag forces 1:1 pixel scaling. The same effect can be achieved by setting the environment variables \texttt{QT\_AUTO\_SCREEN\_SCALE\_FACTOR=0} or \texttt{QT\_SCALE\_FACTOR=1}.
 
+\subsubsection{-{}-bundled\_font size}
+
+Uses the Ubuntu font shipped with the application at the given point size, independent of the desktop settings, e.g. for reproducible screenshots:
+
+\begin{lstlisting}
+./COMPASS_1.1.0-x86_64.AppImage --bundled_font 11
+\end{lstlisting}
+
+On Windows the bundled font is always used, by default at the size of the Windows UI font. In headless mode it is always used too, by default at 9 points.
+
 \subsubsection{-{}-quit}
 
 After the other tasks were run, automatically quits the application.
+
+\subsection{Headless Mode}
+\label{sec:command_line_headless}
+
+With \texttt{-{}-headless} the application runs without a user interface: no main window, no views and no dialogs. It needs neither a display nor graphics hardware, e.g. on a server or in a container. The options are run in order as usual:
+
+\begin{lstlisting}[basicstyle=\small\ttfamily]
+./COMPASS_1.1.0-x86_64.AppImage --headless --open_db /data/file.db \
+  --reconstruct_references --evaluate \
+  --export_report "EUROCAE ED-87E Evaluation" --quit
+\end{lstlisting}
+\ \\
+
+On Windows, \texttt{compass\_client.exe -{}-headless} (or \texttt{compass\_handler.exe -{}-headless}) is used the same way. \\
+
+\includegraphics[width=0.5cm]{../../data/icons/hint.png} Please note the following:
+\begin{itemize}
+\item One of \texttt{-{}-quit} (batch run: the options are run, then the application quits) or \texttt{-{}-open\_rt\_cmd\_port} (remote control through the runtime command interface, see \nameref{sec:rtcommand_interface}, ended with the 'quit' command) has to be given. Without a window, nothing else could end the run, so the application exits with an error instead. \texttt{-{}-list\_contexts} alone also works, it exits by itself.
+\item The configuration still has to be set up using the GUI. A headless run uses it as is and saves it when quitting (unless \texttt{-{}-no\_cfg\_save} is given); the configured views stay as they are.
+\item No questions are asked and no messages are shown. Tasks run with their configured settings, as when started by a runtime command. Warnings and errors are written to the log file; a failed step does not stop the following ones.
+\item Data can be loaded (\texttt{-{}-load\_data}), but there are no views to show it.
+\item Not available: \texttt{-{}-export\_view\_points\_report} (the start fails with an error), the runtime commands 'uiset', 'uiget', 'uiget\_json', 'uiinject', 'uirefresh', 'uifiledialog' and 'export\_view\_points\_report' (unknown commands) and 'set\_map' (fails, since no Geographic View exists).
+\item 'set\_view\_point' applies the filters of the view point and selects its data after loading; there are no views to show it or its annotations.
+\item The bundled Ubuntu font is used for the report figures, at 9 points unless \texttt{-{}-bundled\_font} is given.
+\end{itemize}
+\ \\
+
+Exit codes:
+\begin{itemize}
+\item 0: the run ended normally. Failed steps do not change the exit code, see the log file.
+\item -1 (255 on Linux): the run could not be started, e.g. neither \texttt{-{}-quit} nor \texttt{-{}-open\_rt\_cmd\_port} is given, an unknown context was given with \texttt{-{}-set\_context}, or a configuration folder of an older version has to be deleted first (start the GUI once, or delete the folder \texttt{\textasciitilde/.compass}).
+\item 10: a window was about to be shown, which would wait for a user. The run is ended, the log file names the window. Please report such a case to the author.
+\end{itemize}
 

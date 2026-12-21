@@ -157,8 +157,7 @@ DBFilterWidget* ACIDFilter::createWidget()
 
 void ACIDFilter::reset()
 {
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 void ACIDFilter::saveViewPointConditions (nlohmann::json& filters)
@@ -184,8 +183,7 @@ void ACIDFilter::loadViewPointConditions (const nlohmann::json& filters)
 
     updateValuesFromStr(values_str_);
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 std::string ACIDFilter::valuesString() const

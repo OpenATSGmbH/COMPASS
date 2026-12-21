@@ -24,11 +24,18 @@ include("${CMAKE_CURRENT_LIST_DIR}/watchdog/CMakeLists.txt")
 target_sources(compass_app
     PUBLIC
         "${CMAKE_CURRENT_LIST_DIR}/apphooks.h"
+        "${CMAKE_CURRENT_LIST_DIR}/app_commands.h"
+        "${CMAKE_CURRENT_LIST_DIR}/app_commands_file.h"
+        "${CMAKE_CURRENT_LIST_DIR}/app_commands_import.h"
         "${CMAKE_CURRENT_LIST_DIR}/compass.h"
         "${CMAKE_CURRENT_LIST_DIR}/compassroot.h"
         "${CMAKE_CURRENT_LIST_DIR}/plugin/plugin.h"
+        "${CMAKE_CURRENT_LIST_DIR}/plugin/debugmenuentry.h"
         "${CMAKE_CURRENT_LIST_DIR}/plugin/pluginmanager.h"
     PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/app_commands.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/app_commands_file.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/app_commands_import.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/compass.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/compassroot.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/plugin/pluginmanager.cpp"

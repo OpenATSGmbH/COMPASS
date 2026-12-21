@@ -18,8 +18,6 @@
 #include "histogramview.h"
 #include "files.h"
 
-#include <QApplication>
-
 #include "dbcontent/dbcontentmanager.h"
 #include "dbcontent/dbcontent.h"
 #include "dbcontent/variable/metavariable.h"

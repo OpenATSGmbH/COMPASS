@@ -21,6 +21,8 @@
 
 #include "gridview/grid2d_defs.h"
 
+#include "result.h"
+
 #include <fstream>
 
 class Grid2D;
@@ -126,7 +128,7 @@ protected:
     /// total number of updates
     virtual unsigned int numUpdates() const = 0;
 
-    bool exportAsCSV() const;
+    Result exportAsCSV(const std::string& filename) const;
 
     /// if true an export callback is added to the table
     virtual bool canExportCSV() const { return false; }

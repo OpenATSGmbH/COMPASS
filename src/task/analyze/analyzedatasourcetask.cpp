@@ -16,8 +16,7 @@
  */
 
 #include "analyzedatasourcetask.h"
-#include "dialogs.h"
-#include "analyzedatasourcedialog.h"
+#include "appui.h"
 #include "analyze_commands.h"
 #include "rtcommand_registry.h"
 #include "analysisdataset.h"
@@ -33,7 +32,6 @@
 #include <array>
 #include <cmath>
 
-#include "imainwindow.h"
 #include "taskmanager.h"
 #include "evaluationmanager.h"
 #include "evaluationconstraints.h"
@@ -59,12 +57,7 @@
 
 #include "json.hpp"
 
-#include <QApplication>
 #include <QCoreApplication>
-#include <QCursor>
-#include <QLabel>
-#include <QMessageBox>
-#include <QProgressDialog>
 #include <QThread>
 
 #include <chrono>
@@ -702,24 +695,6 @@ std::vector<std::shared_ptr<SectorLayer>> AnalyzeDataSourceTask::scopeSectorLaye
     return out;
 }
 
-void AnalyzeDataSourceTask::showDialog()
-{
-    AnalyzeDataSourceDialog dlg(*this, QApplication::activeWindow());
-    if (dlg.exec() == QDialog::Rejected)
-        return;
-
-    std::string reason;
-    if (!canRunConfiguration(&reason))
-    {
-        QMessageBox::warning(QApplication::activeWindow(), "Analyze Data Source",
-                             QString::fromStdString("The task cannot run with the current selection: "
-                                                    + reason));
-        return;
-    }
-
-    run();
-}
-
 bool AnalyzeDataSourceTask::inspectorActive(const DataSourceInspectorBase& inspector,
                                             std::string* reason_out) const
 {
@@ -834,26 +809,16 @@ void AnalyzeDataSourceTask::run()
                             + (any_needs_dataset ? 1 : 0)
                             + static_cast<int>(active_inspectors.size())
                             + 1;
-    QWidget* parent_w = Dialogs::statusDialogParent();
+    ProgressSettings status_settings;
+    status_settings.title             = window_title;
+    status_settings.steps             = total_steps;
+    status_settings.text_left_aligned = true;
+    status_settings.min_width         = 420;
 
-    auto status_dialog = std::make_unique<QProgressDialog>("", "", 0, total_steps, parent_w);
-    status_dialog->setWindowTitle(QString::fromStdString(window_title));
-    status_dialog->setCancelButton(nullptr);
-    status_dialog->setWindowModality(Qt::ApplicationModal);
-    status_dialog->setMinimumDuration(0);
-    status_dialog->setMinimumWidth(420);
-    status_dialog->setAutoClose(false);
-    status_dialog->setAutoReset(false);
-    // do not steal os focus from other applications when popping up
-    status_dialog->setAttribute(Qt::WA_ShowWithoutActivating, true);
+    ProgressScope status(manager().appState(), status_settings);
+    status.setValue(0);
 
-    QLabel* status_label = new QLabel("", status_dialog.get());
-    status_label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    status_dialog->setLabel(status_label);
-    status_dialog->setValue(0);
-    status_dialog->show();
-
-    QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
+    auto busy = std::make_unique<BusyScope>(manager().appState());
 
     // Pump events so the dialog actually paints before we start the work.
     QCoreApplication::processEvents();
@@ -861,8 +826,8 @@ void AnalyzeDataSourceTask::run()
     int step = 0;
     auto setStatus = [&](const std::string& msg)
     {
-        status_label->setText(QString::fromStdString(msg));
-        status_dialog->setValue(step);
+        status.setText(msg);
+        status.setValue(step);
         QCoreApplication::processEvents();
     };
 
@@ -1131,18 +1096,18 @@ void AnalyzeDataSourceTask::run()
     tm.endTaskResultWriting(true, false);
 
     ++step;
-    status_dialog->setValue(step);
+    status.setValue(step);
     QCoreApplication::processEvents();
-    status_dialog->close();
-    QApplication::restoreOverrideCursor();
+    status.finish();
+    busy.reset();
 
     done_ = true;
     emit doneSignal();
 
-    // Mirror the evaluation flow: switch to the Task Results tool and show
-    // the freshly written report so the user lands on it without an extra
-    // click. See MainWindow::showResult / showEvaluationResult.
-    manager().mainWindow().showResult(result_name);
+    // Mirror the evaluation flow: the UI switches to the Task Results tool and
+    // shows the freshly written report so the user lands on it without an
+    // extra click. See MainWindow::showResult / showEvaluationResult.
+    emit resultWrittenSignal(result_name);
 }
 
 /**

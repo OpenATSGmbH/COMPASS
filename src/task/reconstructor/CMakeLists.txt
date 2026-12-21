@@ -7,6 +7,7 @@ target_sources(compass_task
     PUBLIC
         "${CMAKE_CURRENT_LIST_DIR}/reconstructortask.h"
         "${CMAKE_CURRENT_LIST_DIR}/reconstructortaskdialog.h"
+        "${CMAKE_CURRENT_LIST_DIR}/reconstructorprogressdialog.h"
         "${CMAKE_CURRENT_LIST_DIR}/reconstructortarget.h"
         "${CMAKE_CURRENT_LIST_DIR}/reconstructorbase.h"
         "${CMAKE_CURRENT_LIST_DIR}/reconstructorassociatorbase.h"
@@ -32,6 +33,7 @@ target_sources(compass_task
     PRIVATE
         "${CMAKE_CURRENT_LIST_DIR}/reconstructortask.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/reconstructortaskdialog.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/reconstructorprogressdialog.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/reconstructortarget.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/reconstructorbase.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/reconstructorassociatorbase.cpp"

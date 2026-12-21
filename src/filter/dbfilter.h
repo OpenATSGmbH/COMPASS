@@ -19,7 +19,6 @@
 
 #include "configurable.h"
 #include "appmode.h"
-#include "dbfilterwidget.h"
 #include "filterclause.h"
 
 #include "json_fwd.hpp"
@@ -30,6 +29,7 @@
 
 class IDBVariableResolver;
 class DBFilterCondition;
+class DBFilterWidget;
 class FilterManager;
 class Buffer;
 
@@ -43,6 +43,15 @@ class VariableSet;
 class DBFilter : public Configurable
 {
   public:
+    /// what changed in a filter, reported through FilterManager::filterChangedSignal for its widget
+    enum class Change
+    {
+        Values,     // values or flags
+        Conditions, // a condition was added
+        Usability,  // became unusable or usable again
+        AppMode     // disabled state after an app mode switch
+    };
+
     // DBFilter(const std::string& class_name, const std::string& instance_name, Configurable* parent,
     //          bool is_generic = true);
     DBFilter(nlohmann::json& config, bool is_generic,
@@ -87,9 +96,11 @@ class DBFilter : public Configurable
     void clearConditions();
     void deleteCondition(DBFilterCondition* condition);
 
-    DBFilterWidget* widget();
+    /// widget with configuration elements, created and owned by the caller (FilterManagerWidget)
+    virtual DBFilterWidget* createWidget();
 
     bool unusable() const { return unusable_; }
+    bool disabled() const { return disabled_; }
 
     virtual void saveViewPointConditions (nlohmann::json& filters);
     virtual void loadViewPointConditions (const nlohmann::json& filters);
@@ -122,10 +133,7 @@ protected:
 
     std::vector<std::unique_ptr<DBFilterCondition>> conditions_;
 
-    // widget with configuration elements.
-    std::unique_ptr<DBFilterWidget> widget_{nullptr};
-
-    virtual DBFilterWidget* createWidget();
+    void notifyChanged(Change change);
 
     /// marks the filter unusable (no clause, widget collapsed and disabled) or usable again,
     /// for filters whose preconditions change at runtime

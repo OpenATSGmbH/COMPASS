@@ -120,8 +120,7 @@ DBFilterWidget* TimestampFilter::createWidget()
 
 void TimestampFilter::reset()
 {
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 void TimestampFilter::fitToTimeRange(boost::posix_time::ptime min, boost::posix_time::ptime max)
@@ -136,8 +135,7 @@ void TimestampFilter::fitToTimeRange(boost::posix_time::ptime min, boost::posix_
     minValue(new_min);
     maxValue(new_max);
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 void TimestampFilter::saveViewPointConditions (nlohmann::json& filters)
@@ -171,8 +169,7 @@ void TimestampFilter::loadViewPointConditions (const nlohmann::json& filters)
     traced_assert(max_value_str_.size());
     max_value_ = Time::fromString(max_value_str_);
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 boost::posix_time::ptime TimestampFilter::minValue() const
@@ -187,8 +184,8 @@ void TimestampFilter::minValue(boost::posix_time::ptime min_value, bool update_w
 
     loginf << "start" << min_value_str_;
 
-    if (widget_ && update_widget)
-        widget_->update();
+    if (update_widget)
+        notifyChanged(Change::Values);
 }
 
 boost::posix_time::ptime TimestampFilter::maxValue() const
@@ -203,8 +200,8 @@ void TimestampFilter::maxValue(boost::posix_time::ptime max_value, bool update_w
 
     loginf << "start" << max_value_str_;
 
-    if (widget_ && update_widget)
-        widget_->update();
+    if (update_widget)
+        notifyChanged(Change::Values);
 }
 
 void TimestampFilter::shiftWindow(int minutes)
@@ -234,8 +231,7 @@ void TimestampFilter::shiftWindow(int minutes)
     loginf << "shifted by " << minutes << " min, new min " << min_value_str_
            << " max " << max_value_str_;
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 bool TimestampFilter::canShiftWindow(int minutes) const

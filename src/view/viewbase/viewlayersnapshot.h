@@ -17,7 +17,7 @@
 
 #pragma once
 
-#include "dbcontentlayer.h"
+#include "dbcontentleafpayload.h"
 #include "viewlayerscan.h"
 
 #include <string>

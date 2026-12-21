@@ -20,6 +20,9 @@
 #include "compass_result_export.h"
 
 #include "report/reportdocumentlayout.h"
+#include "taskdefs.h"
+
+#include "json_fwd.hpp"
 
 #include <QAbstractScrollArea>
 #include <QPointer>
@@ -30,6 +33,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace ResultReport
@@ -37,6 +41,8 @@ namespace ResultReport
 
 class Section;
 class SectionContent;
+class SectionContentTableWidget;
+class IResultMenuProvider;
 
 /**
  * Shows all sections of a report one after the other as one scrollable document.
@@ -56,6 +62,14 @@ public:
     void setRootSection(Section* root, const ReportDocumentLayout::SectionSet& collapsed);
     void setCollapsedSections(const ReportDocumentLayout::SectionSet& collapsed);
     void clear();
+    void rebuildEntries();
+
+    // result specific entries of the table menus, passed to the table widgets of entries built later (not owned)
+    void setMenuProvider(task::TaskResultType type, IResultMenuProvider* menu_provider);
+
+    // widget state of a section's content widgets (scroll positions, selection), kept by the section over releases
+    nlohmann::json sectionViewState(Section* section) const;
+    void setSectionViewState(Section* section, const nlohmann::json& state);
 
     void scrollToSection(Section* section,
                          int offset_in_section,
@@ -75,7 +89,9 @@ private:
     struct BuiltEntry
     {
         QWidget*          widget = nullptr; // child of the viewport, holds the heading and the content widget
-        QPointer<QWidget> content;          // owned by the section, null once the section deleted it
+        QPointer<QWidget> content;          // content widget of the section, child of widget
+
+        std::map<std::string, QPointer<SectionContentTableWidget>> tables; // content id -> table widget in content
     };
 
     struct Target
@@ -129,6 +145,8 @@ private:
 
     ReportDocumentLayout         layout_;
     std::map<size_t, BuiltEntry> built_;
+
+    std::map<task::TaskResultType, IResultMenuProvider*> menu_providers_; // not owned
 
     std::optional<Target>  pending_target_;
     std::optional<Preload> preload_;

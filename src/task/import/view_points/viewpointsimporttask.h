@@ -25,7 +25,6 @@
 
 #include <memory>
 
-class ViewPointsImportTaskDialog;
 class TaskManager;
 
 class ViewPointsImportTask : public Task, public Configurable
@@ -38,8 +37,6 @@ class ViewPointsImportTask : public Task, public Configurable
 public:
     ViewPointsImportTask(nlohmann::json& config, TaskManager* parent);
     virtual ~ViewPointsImportTask();
-
-    void showDialog();
 
     void importFilename(const std::string& filename);
     const std::string& importFilename() { return current_filename_; }

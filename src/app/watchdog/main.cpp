@@ -15,6 +15,7 @@
  * along with COMPASS. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <cstring>
 #include <iostream>
 
 #include <QApplication>
@@ -97,6 +98,20 @@ static void showCrashDialog(const QString& title, const QString& err, const QStr
 
 int main(int argc, char** argv)
 {
+    // --headless: as the client, no display needed (offscreen platform on Linux unless set otherwise), no messages
+    bool headless = false;
+
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--headless") == 0)
+            headless = true;
+    }
+
+#ifndef _WIN32
+    if (headless && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+#endif
+
     QApplication app(argc, argv);  // GUI app to support QMessageBox
 
     QProcess *process = new QProcess();
@@ -128,7 +143,7 @@ int main(int argc, char** argv)
     {
         QString err = "COMPASS client not found";
         QTextStream(stderr) << err << "\n";
-        if (!has_rt_cmd_port)
+        if (!has_rt_cmd_port && !headless)
             QMessageBox::critical(QApplication::activeWindow(), "Error", err);
         return -1;
     }
@@ -155,7 +170,7 @@ int main(int argc, char** argv)
 
     // monitor exit status
     QObject::connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-                     [process, &has_rt_cmd_port, &has_quit, &client_pid](int exitCode, QProcess::ExitStatus status) {
+                     [process, &has_rt_cmd_port, &has_quit, &headless, &client_pid](int exitCode, QProcess::ExitStatus status) {
         int relay_code = exitCode;
         if (status == QProcess::CrashExit)
         {
@@ -177,7 +192,7 @@ int main(int argc, char** argv)
 
             QTextStream(stderr) << err << "\n"
                                 << "Log file: " << QDir::toNativeSeparators(log_file.isEmpty() ? logDirectory() : log_file) << "\n";
-            if (!has_rt_cmd_port)
+            if (!has_rt_cmd_port && !headless)
                 showCrashDialog("Application Crash", err, "a crash report", log_file);
         }
         else if (exitCode != 0)
@@ -189,7 +204,7 @@ int main(int argc, char** argv)
 
             QTextStream(stderr) << err << "\n"
                                 << "Log file: " << QDir::toNativeSeparators(log_file.isEmpty() ? logDirectory() : log_file) << "\n";
-            if (!has_rt_cmd_port && !has_quit)
+            if (!has_rt_cmd_port && !has_quit && !headless)
                 showCrashDialog("Application Error", err, "an error report", log_file);
         }
         else
@@ -205,7 +220,7 @@ int main(int argc, char** argv)
     {
         QString err = "Could not start COMPASS client:\n" + process->errorString();
         QTextStream(stderr) << err << "\n";
-        if (!has_rt_cmd_port)
+        if (!has_rt_cmd_port && !headless)
             QMessageBox::critical(QApplication::activeWindow(), "Error", err);
         return -1;
     }

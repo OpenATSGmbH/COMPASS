@@ -17,9 +17,6 @@
 
 #include "createartasassociationstask.h"
 
-#include "dialogs.h"
-#include "createartasassociationstaskdialog.h"
-#include "createartasassociationsstatusdialog.h"
 #include "dbinterface.h"
 #include "dbcontent/dbcontent.h"
 #include "dbcontent/dbcontentmanager.h"
@@ -38,11 +35,7 @@
 #include "stringconv.h"
 #include "taskmanager.h"
 #include "viewmanager.h"
-
-#include <QApplication>
-#include "questiondialog.h"
-
-#include <QMessageBox>
+#include "appui.h"
 
 using namespace std;
 using namespace Utils;
@@ -72,18 +65,6 @@ CreateARTASAssociationsTask::CreateARTASAssociationsTask(nlohmann::json& config,
 }
 
 CreateARTASAssociationsTask::~CreateARTASAssociationsTask() {}
-
-void CreateARTASAssociationsTask::showDialog()
-{
-    CreateARTASAssociationsTaskDialog dialog(*this, QApplication::activeWindow());
-
-    if (dialog.exec() == QDialog::Rejected)
-        return;
-
-    traced_assert(canRun());
-    run();
-
-}
 
 CreateARTASAssociationsTask::Error CreateARTASAssociationsTask::checkError() const
 {
@@ -197,20 +178,19 @@ void CreateARTASAssociationsTask::run()
 
     save_associations_ = true;
 
+    // decided at the start on the main thread, a command running meanwhile does not change it
+    interactive_run_ = allowUserInteractions();
+
     result_stats_ = ResultStats();
 
     start_time_ = boost::posix_time::microsec_clock::local_time();
 
-    QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
+    busy_.reset(new BusyScope(manager().appState()));
 
-    traced_assert(!status_dialog_);
-    // parented to the main window so the dialog is centered over it
-    status_dialog_.reset(new CreateARTASAssociationsStatusDialog(*this, Dialogs::statusDialogParent()));
-    connect(status_dialog_.get(), &CreateARTASAssociationsStatusDialog::closeSignal, this,
-            &CreateARTASAssociationsTask::closeStatusDialogSlot);
-    status_dialog_->markStartTime();
-    status_dialog_->setAssociationStatus("Loading Data");
-    status_dialog_->show();
+    status_counts_      = false;
+    association_status_ = "Loading Data";
+
+    emit statusStartedSignal(); // the UI shows the status
 
     DBContentManager& dbcontent_man = manager().dbContentManager();
 
@@ -296,8 +276,6 @@ void CreateARTASAssociationsTask::loadingDoneSlot()
 {
     loginf;
 
-    traced_assert(status_dialog_);
-
     dbcont_loading_done_ = true;
 
     traced_assert(!create_job_);
@@ -307,7 +285,7 @@ void CreateARTASAssociationsTask::loadingDoneSlot()
     load_op_ = nullptr; // release the isolated operation
 
     create_job_ = std::make_shared<CreateARTASAssociationsJob>(
-                *this, manager().dbInterface(), data_);
+                *this, manager().dbInterface(), data_, interactive_run_);
 
     connect(create_job_.get(), &CreateARTASAssociationsJob::doneSignal, this,
             &CreateARTASAssociationsTask::createDoneSlot, Qt::QueuedConnection);
@@ -319,7 +297,8 @@ void CreateARTASAssociationsTask::loadingDoneSlot()
 
     manager().jobManager().addDBJob(create_job_);
 
-    status_dialog_->setAssociationStatus("In Progress");
+    association_status_ = "In Progress";
+    emit statusChangedSignal();
 }
 
 void CreateARTASAssociationsTask::dialogRunSlot()
@@ -345,18 +324,10 @@ void CreateARTASAssociationsTask::createDoneSlot()
     result_stats_.dubious_associations_       = create_job_->dubiousAssociations();
     result_stats_.association_counts_         = create_job_->associationCounts();
 
-    status_dialog_->setAssociationCounts(create_job_->associationCounts());
-    status_dialog_->setFoundHashes(create_job_->foundHashes());
-    status_dialog_->setMissingHashesAtBeginning(create_job_->missingHashesAtBeginning());
-    status_dialog_->setMissingHashes(create_job_->missingHashes());
-    status_dialog_->setDubiousAssociations(create_job_->dubiousAssociations());
-    status_dialog_->setFoundDuplicates(create_job_->foundHashDuplicates());
-    status_dialog_->setAssociationStatus("Done");
+    status_counts_      = true;
+    association_status_ = "Done";
 
-    status_dialog_->setDone();
-
-    if (!allow_user_interactions_)
-        status_dialog_->close();
+    emit statusDoneSignal(); // the UI shows the final status, without user interaction it closes the dialog
 
     create_job_ = nullptr;
 
@@ -377,7 +348,7 @@ void CreateARTASAssociationsTask::createDoneSlot()
     else
         loginf << "done after " << time_str << " without saving";
 
-    QApplication::restoreOverrideCursor();
+    busy_.reset();
 
     emit doneSignal();
 }
@@ -570,32 +541,35 @@ VariableSet CreateARTASAssociationsTask::getReadSetFor(const std::string& dbcont
 
 void CreateARTASAssociationsTask::associationStatusSlot(QString status)
 {
-    traced_assert(status_dialog_);
-    status_dialog_->setAssociationStatus(status.toStdString());
+    association_status_ = status.toStdString();
+    emit statusChangedSignal();
 }
 
 void CreateARTASAssociationsTask::saveAssociationsQuestionSlot(QString question_str)
 {
-    traced_assert(status_dialog_);
     traced_assert(create_job_);
 
-    status_dialog_->setAssociationCounts(create_job_->associationCounts());
-    status_dialog_->setFoundHashes(create_job_->foundHashes());
-    status_dialog_->setMissingHashesAtBeginning(create_job_->missingHashesAtBeginning());
-    status_dialog_->setMissingHashes(create_job_->missingHashes());
-    status_dialog_->setDubiousAssociations(create_job_->dubiousAssociations());
-    status_dialog_->setFoundDuplicates(create_job_->foundHashDuplicates());
+    // the counts the question refers to, shown by the UI before asking
+    result_stats_.found_hashes_                = create_job_->foundHashes();
+    result_stats_.missing_hashes_at_beginning_ = create_job_->missingHashesAtBeginning();
+    result_stats_.missing_hashes_              = create_job_->missingHashes();
+    result_stats_.found_hash_duplicates_       = create_job_->foundHashDuplicates();
+    result_stats_.dubious_associations_        = create_job_->dubiousAssociations();
+    result_stats_.association_counts_          = create_job_->associationCounts();
 
-    save_associations_ = QuestionDialog::ask(nullptr, "Malformed Associations", question_str);
+    status_counts_ = true;
+    emit statusChangedSignal();
+
+    if (save_decision_)
+    {
+        save_associations_ = save_decision_(question_str.toStdString());
+    }
+    else
+    {
+        logwrn << "malformed associations, saving: " << question_str.toStdString();
+        save_associations_ = true;
+    }
 
     create_job_->setSaveQuestionAnswer(save_associations_);
-}
-
-
-void CreateARTASAssociationsTask::closeStatusDialogSlot()
-{
-    traced_assert(status_dialog_);
-    status_dialog_->close();
-    status_dialog_ = nullptr;
 }
 

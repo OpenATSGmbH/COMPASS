@@ -19,10 +19,6 @@
 
 #include "requirement/base/probabilitybase.h"
 #include "requirement/base/probabilitybaseconfig.h"
-#include "requirement/base/probabilitybaseconfigwidget.h"
-
-class QLineEdit;
-class QComboBox;
 
 namespace EvaluationRequirement
 {
@@ -107,28 +103,6 @@ protected:
 
     float max_delay_s_       {15.0f};
     float min_stable_time_s_ {10.0f};
-};
-
-/**
-*/
-class IdentificationChangeDelayConfigWidget : public ProbabilityBaseConfigWidget
-{
-    Q_OBJECT
-
-public slots:
-    void identificationTypeChangedSlot();
-    void maxDelayEditSlot(QString value);
-    void minStableTimeEditSlot(QString value);
-
-public:
-    IdentificationChangeDelayConfigWidget(IdentificationChangeDelayConfig& cfg);
-
-protected:
-    QComboBox* identification_type_combo_ {nullptr};
-    QLineEdit* max_delay_edit_            {nullptr};
-    QLineEdit* min_stable_time_edit_      {nullptr};
-
-    IdentificationChangeDelayConfig& config();
 };
 
 }

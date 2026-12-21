@@ -79,8 +79,14 @@ public:
     ReportExportSettings& settings() { return settings_; }
     const ReportExportSettings& settings() const { return settings_; }
 
+    // defaults of an export: directory next to the database, file named after the result
+    std::string defaultExportDir(const TaskResult& result) const;
+    static std::string defaultReportFilename(const TaskResult& result, ReportExportMode mode);
+
     const std::string& status() const { return status_; }
     double progress() const { return progress_; }
+
+    const std::string& createdFile() const { return created_file_; } // file of the last export to open for the user, empty if none
 
 signals:
     void progressChanged();
@@ -98,6 +104,9 @@ private:
 
     std::string status_;
     double      progress_ = 0.0;
+
+    std::string created_file_;       // see createdFile()
+    int         logged_percent_ = 0; // last progress in the log, in percent
 };
 
 } // namespace ResultReport

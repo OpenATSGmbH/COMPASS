@@ -63,7 +63,7 @@ public:
     virtual std::shared_ptr<TaskResult>& currentResult() = 0;
     virtual std::shared_ptr<ResultReport::Report>& currentReport() = 0;
     virtual void endTaskResultWriting(bool store_result,
-                                      bool show_dialog = false) = 0;
+                                      bool show_progress = false) = 0;
 
     virtual std::shared_ptr<TaskResult> result(const std::string& name) const = 0; // get existing result
     virtual bool hasResult(const std::string& name) const = 0;
@@ -82,7 +82,7 @@ public:
 
     virtual std::shared_ptr<ResultReport::SectionContent> loadContent(ResultReport::Section* section,
                                                                       unsigned int content_id,
-                                                                      bool show_dialog = false) const = 0;
+                                                                      bool show_progress = false) const = 0;
     virtual ResultT<nlohmann::json> loadResultContent(unsigned int result_id) const = 0;
 
     virtual void storeBackupSection() = 0;

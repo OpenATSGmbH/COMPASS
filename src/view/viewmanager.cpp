@@ -16,24 +16,21 @@
  */
 
 #include "viewmanager.h"
+#include "iviewui.h"
 #include "loadcontroller.h"
 #include "livecontroller.h"
 #include "appstate.h"
+#include "appui.h"
 #include "jobmanager.h"
 #include "licensemanager.h"
-#include "imainwindow.h"
 #include "buffer.h"
 #include "logger.h"
 #include "stringconv.h"
-#include "view.h"
-#include "viewwidget.h"
-#include "viewcontainer.h"
-#include "viewcontainerwidget.h"
 #include "viewpoint.h"
-#include "viewpointgenerator.h"
 #include "viewabledataconfig.h"
 #include "dbinterface.h"
-#include "viewpointswidget.h"
+#include "viewpointstablemodel.h"
+#include "viewpointsfilterproxymodel.h"
 #include "filtermanager.h"
 #include "dbcontent/dbcontentmanager.h"
 #include "dbcontent/dbcontentdataset.h"
@@ -44,8 +41,6 @@
 #include "dbcontent/loadrequest.h"
 #include "dbcontent/dbcontent.h"
 #include "dbcontent/variable/variable.h"
-#include "viewpointsreportgenerator.h"
-#include "viewpointsreportgeneratordialog.h"
 #include "timeconv.h"
 #include "number.h"
 #include "async.h"
@@ -56,22 +51,16 @@
 
 #include "json.hpp"
 
-#include <QMessageBox>
-#include <QWidget>
 #include <QMetaType>
-#include <QApplication>
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QScopedValueRollback>
-#include <QTimer>
 
 
 #include "duckdbinstance.h"
 #include "system.h"
 
 #include "traced_assert.h"
-
-#define SCAN_PRESETS
 
 using namespace Utils;
 using namespace nlohmann;
@@ -196,14 +185,6 @@ LicenseManager& ViewManager::licenseManager()
 
 /**
  */
-IMainWindow& ViewManager::mainWindow()
-{
-    traced_assert(main_window_);
-    return *main_window_;
-}
-
-/**
- */
 unsigned int ViewManager::liveImportBacklogSize() const
 {
     traced_assert(live_import_backlog_size_func_);
@@ -211,69 +192,63 @@ unsigned int ViewManager::liveImportBacklogSize() const
 }
 
 /**
+ * Initializes the data part, also without a UI.
 */
-void ViewManager::init(ViewDeck* main_view_deck)
+void ViewManager::init()
 {
     logdbg;
 
-    traced_assert(main_view_deck);
-    traced_assert(!main_view_deck_);
     traced_assert(!initialized_);
 
-    main_view_deck_ = main_view_deck;
-
-    // app mode switches: connected by the composition root (CompassRoot::mainWindow())
-
-    // view point stuff
-
-    QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
-
-    view_points_widget_ = new ViewPointsWidget(*this);
-
-    QApplication::restoreOverrideCursor();
-
-    traced_assert(view_points_widget_);
+    // app mode switches: connected by the composition root (CompassRoot::connectManagers())
 
     FilterManager& filter_man = filterManager();
 
     connect (this, &ViewManager::showViewPointSignal, &filter_man, &FilterManager::showViewPointSlot);
     connect (this, &ViewManager::unshowViewPointSignal, &filter_man, &FilterManager::unshowViewPointSlot);
 
-#ifdef SCAN_PRESETS
-    //scan view presets
-    if (!presets_.scanForPresets())
-        logwrn << "view presets could not be loaded";
-#endif
+    // view points: loaded on database open, sorted by id until the view points widget changes it
+    view_points_model_.reset(new ViewPointsTableModel(*this));
 
-    connect(&presets_, &ViewPresets::presetEdited, this, &ViewManager::presetEdited);
+    view_points_proxy_model_.reset(new ViewPointsFilterProxyModel(view_points_model_->typeColumn(),
+                                                                  view_points_model_->statusColumn()));
+    view_points_proxy_model_->setSourceModel(view_points_model_.get());
+    view_points_proxy_model_->sort(0, Qt::AscendingOrder);
 
     initialized_ = true;
+}
 
-    const auto& storage = getConfiguration().subConfigStorage();
+/**
+ * Installs the views (once) and creates the stored UI children through them: view containers with their views,
+ * view windows, the view points report generator.
+*/
+void ViewManager::setViewUI(IViewUI* view_ui)
+{
+    logdbg;
 
-    for (const std::string class_name : { "ViewContainer", "ViewContainerWidget" })
-    {
-        auto it = storage.find(class_name);
-        if (it == storage.end())
-            continue;
+    traced_assert(initialized_);
+    traced_assert(view_ui);
+    traced_assert(!view_ui_);
 
-        for (const auto& entry : it->second)
-        {
-            startup_container_configs_.push_back(*entry);
-            Configuration::convertSubConfigsFormat(startup_container_configs_.back());
-        }
-    }
+    view_ui_ = view_ui;
 
     createSubConfigurables();
-    updateFeatures();
 }
 
 /**
 */
-void ViewManager::loadViewPoints()
+void ViewManager::addUIChild(const std::string& class_name,
+                             const std::string& instance_name,
+                             const nlohmann::json& config)
 {
-    traced_assert(view_points_widget_);
-    view_points_widget_->loadViewPoints();
+    traced_assert(view_ui_);
+
+    auto& entry = ensureSubConfig(class_name, instance_name);
+
+    if (!config.is_null())
+        entry = config;
+
+    createSubConfigurable(entry);
 }
 
 /**
@@ -281,34 +256,14 @@ void ViewManager::loadViewPoints()
 void ViewManager::close()
 {
     logdbg;
+
     initialized_ = false;
 
-    logdbg << "deleting container widgets";
-    while (container_widgets_.size())
-    {
-        auto first_it = container_widgets_.begin();
-        logdbg << "deleting container widget " << first_it->first;
-        delete first_it->second; // deletes the respective view container, which removes itself from this
-        container_widgets_.erase(first_it);
-    }
+    // the views ask the other managers while they are torn down => before those go
+    if (view_ui_)
+        view_ui_->close();
 
-    logdbg << "deleting containers size " << containers_.size();
-    while (containers_.size())
-    {
-        auto first_it = containers_.begin();
-        logdbg << "deleting container " << first_it->first;
-        delete first_it->second;
-        //containers_.erase(first_it);  // TODO CAUSES SEGFAULT, FIX THIS
-    }
-
-    // if (view_points_widget_)
-    // {
-        //view_points_widget_->tableModel()->saveViewPoints();
-        //delete view_points_widget_;
-        view_points_widget_ = nullptr;
-    //}
-
-    view_points_report_gen_ = nullptr;
+    view_ui_ = nullptr;
 
     logdbg << "done";
 }
@@ -319,79 +274,59 @@ ViewManager::~ViewManager()
 {
     logdbg;
 
-    traced_assert(!container_widgets_.size());
-    traced_assert(!containers_.size());
     traced_assert(!initialized_);
-
-    view_points_widget_ = nullptr;
 }
 
 /**
+ * Notice: the UI children are created and owned by the view UI, this stays their configuration parent.
+ * Without a view UI (headless) they are skipped and their configuration stays stored.
 */
 GenerateResult ViewManager::generateSubConfigurable_impl(nlohmann::json& child_json)
 {
     const auto& class_name = Configuration::getClassName(child_json);
-    const auto& instance_name = Configuration::getInstanceName(child_json);
 
-    logdbg << "class_name " << class_name << " instance_name "
-           << instance_name;
+    logdbg << "class_name " << class_name << " instance_name " << Configuration::getInstanceName(child_json);
 
-    traced_assert(initialized_);
-
-    if (class_name == "ViewContainer")
+    if (class_name != "ViewContainer" &&
+        class_name != "ViewContainerWidget" &&
+        class_name != "ViewPointsReportGenerator")
     {
-        ViewContainer* container =
-                new ViewContainer(child_json, *this, this, main_view_deck_, 0);
-        traced_assert(containers_.count(instance_name) == 0);
-        containers_.insert(std::pair<std::string, ViewContainer*>(instance_name, container));
-
-        unsigned int number = String::getAppendedInt(instance_name);
-        if (number >= container_count_)
-            container_count_ = number;
-    }
-    else if (class_name == "ViewContainerWidget")
-    {
-        ViewContainerWidget* container_widget =
-                new ViewContainerWidget(child_json, *this);
-        traced_assert(containers_.count(container_widget->viewContainer().instanceName()) == 0);
-        containers_.insert(std::pair<std::string, ViewContainer*>(
-                               container_widget->viewContainer().instanceName(), &container_widget->viewContainer()));
-        traced_assert(container_widgets_.count(instance_name) == 0);
-        container_widgets_.insert(
-                    std::pair<std::string, ViewContainerWidget*>(instance_name, container_widget));
-
-        unsigned int number = String::getAppendedInt(instance_name);
-        if (number >= container_count_)
-            container_count_ = number;
-    }
-    else if (class_name == "ViewPointsReportGenerator")
-    {
-        traced_assert(!view_points_report_gen_);
-
-        view_points_report_gen_.reset(new ViewPointsReportGenerator(child_json, this));
-        traced_assert(view_points_report_gen_);
-    }
-    else
         return GenerateResult::Unknown;
-//    if (widget_)
-//        widget_->update();
+    }
 
-    return GenerateResult::Generated;
+    if (!view_ui_)
+        return GenerateResult::Skipped;
+
+    // pass creation to ui
+    // @TODO: move into sub-configurable
+    return view_ui_->createChild(child_json);
+}
+
+/**
+ * Creates the default main container and report generator if none are stored (only with a view UI, see setViewUI()).
+ * Notice: a stored view window counts as container, as it has its own.
+*/
+void ViewManager::checkSubConfigurables()
+{
+    if (!view_ui_)
+        return;
+
+    if (!hasStoredSubConfig("ViewContainer") && !hasStoredSubConfig("ViewContainerWidget"))
+        createSubConfigurableFromConfig("ViewContainer", "ViewContainer0");
+
+    if (!hasStoredSubConfig("ViewPointsReportGenerator"))
+        createSubConfigurableFromConfig("ViewPointsReportGenerator", "ViewPointsReportGenerator0");
 }
 
 /**
 */
-void ViewManager::checkSubConfigurables()
+bool ViewManager::hasStoredSubConfig(const std::string& class_name) const
 {
-    if (containers_.size() == 0)
-    {
-        createSubConfigurableFromConfig("ViewContainer", "ViewContainer0");
-    }
+    const auto& storage = getConfiguration().subConfigStorage();
 
-    if (!view_points_report_gen_)
-    {
-        createSubConfigurableFromConfig("ViewPointsReportGenerator", "ViewPointsReportGenerator0");
-    }
+    auto it = storage.find(class_name);
+
+    return it != storage.end() && !it->second.empty();
 }
 
 /**
@@ -430,31 +365,71 @@ dbContent::VariableSet ViewManager::getReadSet(const std::string& dbcontent_name
         return tmp_stored_readset_.at(dbcontent_name);
     }
 
-    dbContent::VariableSet read_set;
-    dbContent::VariableSet read_set_tmp;
+    if (!view_ui_)
+        return {};
 
-    for (auto view_it : views_)
+    return view_ui_->readSet(dbcontent_name);
+}
+
+/**
+*/
+ViewPointsTableModel& ViewManager::viewPointsModel()
+{
+    traced_assert(view_points_model_);
+    return *view_points_model_;
+}
+
+/**
+*/
+ViewPointsFilterProxyModel& ViewManager::viewPointsProxyModel()
+{
+    traced_assert(view_points_proxy_model_);
+    return *view_points_proxy_model_;
+}
+
+/**
+*/
+std::vector<unsigned int> ViewManager::viewPoints() const
+{
+    traced_assert(view_points_model_);
+
+    std::vector<unsigned int> data;
+
+    for (auto& vp_it : view_points_model_->viewPoints())
+        data.push_back(vp_it.id());
+
+    return data;
+}
+
+/**
+ * Notice: the view points as shown in the view points table, i.e. after its type / status filter and sorting.
+*/
+std::vector<unsigned int> ViewManager::viewedViewPoints() const
+{
+    traced_assert(view_points_model_);
+    traced_assert(view_points_proxy_model_);
+
+    std::vector<unsigned int> data;
+
+    QModelIndex index = view_points_proxy_model_->index(0, 0);
+
+    while (index.isValid())
     {
-        read_set_tmp = view_it.second->getSet(dbcontent_name);
-        read_set.add(read_set_tmp);
+        loginf << "row " << index.row();
+
+        auto const source_index = view_points_proxy_model_->mapToSource(index);
+        traced_assert(source_index.isValid());
+
+        unsigned int id = view_points_model_->getIdOf(source_index);
+
+        loginf << "id " << id;
+
+        data.push_back(id);
+
+        index = view_points_proxy_model_->index(index.row()+1, 0);
     }
-    return read_set;
-}
 
-/**
-*/
-ViewPointsWidget* ViewManager::viewPointsWidget() const
-{
-    traced_assert(view_points_widget_);
-    return view_points_widget_;
-}
-
-/**
-*/
-ViewPointsReportGenerator& ViewManager::viewPointsGenerator()
-{
-    traced_assert(view_points_report_gen_);
-    return *view_points_report_gen_;
+    return data;
 }
 
 /**
@@ -495,7 +470,9 @@ std::pair<bool, std::string> ViewManager::loadViewPoints(nlohmann::json json_obj
         }
 
         //reload viewpoints
-        loadViewPoints();
+        traced_assert(view_points_model_);
+        view_points_model_->clearViewPoints();
+        view_points_model_->loadViewPoints();
 
         loginf << "imported " << std::to_string(view_points.size()) << " view points";
     }
@@ -521,15 +498,17 @@ void ViewManager::clearViewPoints()
     if (db_interface.existsViewPointsTable() && db_interface.viewPoints().size())
         db_interface.deleteAllViewPoints();
 
-    viewPointsWidget()->clearViewPoints();
-
+    traced_assert(view_points_model_);
+    view_points_model_->clearViewPoints();
 }
 
 /**
+ * Notice: the model writes them to the database.
 */
 void ViewManager::addViewPoints(const std::vector <nlohmann::json>& viewpoints)
 {
-    viewPointsWidget()->addViewPoints(viewpoints);
+    traced_assert(view_points_model_);
+    view_points_model_->addViewPoints(viewpoints);
 }
 
 /**
@@ -550,11 +529,8 @@ void ViewManager::setCurrentViewPoint (ViewableDataConfig* viewable,
 
     emit showViewPointSignal(current_viewable_);
 
-    // After every view has consumed the viewpoint (and so registered any
-    // annotation), bring a compatible view to the front. Switching before
-    // the signal would make a not-yet-shown widget try to render mid-setup
-    // (the GridView duplicates its legend / skips the chart on that path).
-    activateCompatibleViews(current_viewable_, open_view_deck);
+    // after every view consumed the view point: the view UI brings compatible views to the front
+    emit viewPointShownSignal(current_viewable_, open_view_deck);
 
     reload(load_blocking);
 }
@@ -574,87 +550,6 @@ void ViewManager::setCurrentViewPoint (std::shared_ptr<ViewableDataConfig> viewa
     setCurrentViewPoint(viewable.get(), load_blocking, open_view_deck);
 
     current_viewable_owned_ = std::move(viewable);
-}
-
-/**
-*/
-void ViewManager::activateCompatibleViews(const ViewableDataConfig* viewable, bool open_view_deck)
-{
-    if (!viewable)
-        return;
-
-    auto features = ViewPointGenVP::scanForFeatures(viewable->data());
-    if (features.empty())
-        return;
-
-    std::set<std::string> feature_types;
-    for (const auto& f : features)
-    {
-        if (f.feature_json.is_object()
-            && f.feature_json.contains(ViewPointGenFeature::FeatureTypeFieldType))
-        {
-            feature_types.insert(
-                f.feature_json[ViewPointGenFeature::FeatureTypeFieldType].get<std::string>());
-        }
-    }
-    if (feature_types.empty())
-        return;
-
-    auto supports = [&feature_types](View* v) {
-        if (!v)
-            return false;
-        auto accepted = v->acceptedAnnotationFeatureTypes();
-        for (const auto& t : feature_types)
-            if (accepted.count(t))
-                return true;
-        return false;
-    };
-
-    for (const auto& entry : containers_)
-    {
-        ViewContainer* container = entry.second;
-        if (!container)
-            continue;
-
-        const bool collapsed = container->viewDeckCollapsed();
-
-        // the user hid the views, only an explicit request brings them back
-        if (collapsed && !open_view_deck)
-            continue;
-
-        View* current = container->currentView();
-        if (current && supports(current))
-        {
-            if (collapsed)
-                current->showInViewDeck();
-            continue;
-        }
-
-        for (const auto& v : container->getViews())
-        {
-            if (supports(v.get()))
-            {
-                View* view_to_show = v.get();
-                view_to_show->showInViewDeck();
-
-                // QtCharts occasionally leaves the chart unrendered on a
-                // tab's first show this session - the user then sees the
-                // legend stretched across the chart area and only a manual
-                // resize triggers a redraw. Forcing a geometry refresh after
-                // the show event has run does the same thing programmatically.
-                QWidget* central = view_to_show->getCentralWidget();
-                if (central)
-                {
-                    QTimer::singleShot(0, central, [central]()
-                    {
-                        central->updateGeometry();
-                        central->update();
-                    });
-                }
-                break;
-            }
-        }
-    }
 }
 
 /**
@@ -691,8 +586,6 @@ void ViewManager::doViewPointAfterLoad ()
         logdbg << "data already selected";
         return; // already done, this is a re-load
     }
-
-    traced_assert(view_points_widget_);
 
     const json* load_data = view_point_load::loadData(current_viewable_->data());
 
@@ -869,53 +762,6 @@ void ViewManager::selectTimeWindow(boost::posix_time::ptime ts_min, boost::posix
     }
 }
 
-/**
- * Returns the creatable view classes (class name -> display name), from the view factory.
-*/
-std::map<std::string, std::string> ViewManager::viewClassList() const
-{
-    const auto& factory = ViewContainer::viewFactory();
-
-    std::map<std::string, std::string> classes;
-
-    for (const auto& class_name : factory.classNames())
-        classes[ class_name ] = factory.displayName(class_name);
-
-    return classes;
-}
-
-/**
-*/
-unsigned int ViewManager::newViewNumber(const std::string& class_name)
-{
-    int max_number = -1;
-    int tmp;
-
-    for (auto& view_it : views_)
-    {
-        if (view_it.second->className() != class_name)
-            continue;
-
-        tmp = String::getAppendedInt(view_it.second->instanceName());
-
-        if (tmp > max_number)
-            max_number = tmp;
-    }
-
-    return max_number + 1;
-}
-
-std::string ViewManager::newViewInstanceId(const std::string& class_name)
-{
-    return class_name + to_string(newViewNumber(class_name));
-}
-
-std::string ViewManager::newViewName(const std::string& class_name)
-{
-    traced_assert(ViewContainer::viewFactory().canCreate(class_name));
-    return ViewContainer::viewFactory().displayName(class_name) + " " + to_string(newViewNumber(class_name));
-}
-
 bool ViewManager::isProcessingData() const
 {
     return processing_data_;
@@ -925,63 +771,13 @@ bool ViewManager::isProcessingData() const
  */
 bool ViewManager::hasPendingViewProcessing() const
 {
-    for (const auto& view_it : views_)
-        if (view_it.second->hasPendingProcessing())
-            return true;
-
-    return false;
+    return view_ui_ && view_ui_->hasPendingProcessing();
 }
 
 void ViewManager::setLoadDialogsSuppressed(bool suppressed)
 {
     traced_assert(load_controller_);
     load_controller_->setDialogsSuppressed(suppressed);
-}
-
-void ViewManager::resetToStartupConfiguration()
-{
-    loginf;
-
-    enableStoredReadSets();
-
-    // deleted directly: deleteLater() would delete a recreated window of the same name
-    while (!container_widgets_.empty())
-    {
-        auto first_it = container_widgets_.begin();
-        logdbg << "deleting container widget " << first_it->first;
-        delete first_it->second; // removes its view container and its config entry
-        container_widgets_.erase(first_it);
-    }
-
-    auto startupConfig = [ & ] (const std::string& class_name, const std::string& instance_name) -> const nlohmann::json*
-    {
-        for (const auto& config : startup_container_configs_)
-            if (Configuration::getClassName(config) == class_name
-                && Configuration::getInstanceName(config) == instance_name)
-                return &config;
-        return nullptr;
-    };
-
-    // only the main containers are left, a container created after the start gets no views
-    for (auto& c : containers_)
-    {
-        logdbg << "resetting container " << c.first;
-        const nlohmann::json* config = startupConfig(c.second->className(), c.first);
-        c.second->resetToConfig(config ? *config : nlohmann::json::object());
-    }
-
-    for (const auto& config : startup_container_configs_)
-    {
-        if (Configuration::getClassName(config) != "ViewContainerWidget")
-            continue;
-
-        logdbg << "creating container widget " << Configuration::getInstanceName(config);
-        auto& entry = addNewSubConfiguration("ViewContainerWidget", Configuration::getInstanceName(config));
-        entry = config;
-        createSubConfigurable(entry);
-    }
-
-    disableStoredReadSets();
 }
 
 /**
@@ -993,154 +789,26 @@ bool ViewManager::isInitialized() const
 
 /**
 */
-ViewContainerWidget* ViewManager::addNewContainerWidget()
-{
-    logdbg;
-    
-    container_count_++;
-    std::string container_widget_name = "ViewWindow" + std::to_string(container_count_);
-
-    createSubConfigurableFromConfig("ViewContainerWidget", container_widget_name);
-
-    traced_assert(container_widgets_.count(container_widget_name) == 1);
-
-    return container_widgets_.at(container_widget_name);
-}
-
-/**
-*/
 void ViewManager::clearDataInViews()
 {
-    for (auto& view_it : views_)
-    {
-        view_it.second->clearData();
-    }
+    if (view_ui_)
+        view_ui_->clearData();
 }
 
 /**
 */
-void ViewManager::registerView(View* view)
+unsigned int ViewManager::numViews() const
 {
-    logdbg;
-    traced_assert(view);
-    traced_assert(!isRegistered(view));
-    views_[view->instanceName()] = view;
-
-    // deferred load-done edge: a view with asynchronous processing (geo geometry
-    // builds) reports completion here; the connection dies with the view
-    connect(view, &View::processingFinishedSignal,
-            this, &ViewManager::viewProcessingFinishedSlot);
-
-    // interactive busy state: processing starting outside a load cycle shows the
-    // modal busy dialog, so user interaction cannot mutate view state under a worker
-    connect(view, &View::processingStartedSignal,
-            this, &ViewManager::viewProcessingStartedSlot);
+    return view_ui_ ? view_ui_->numViews() : 0;
 }
 
 /**
+ * A removed view can no longer report its processing finished => re-evaluates a deferred done edge waiting on it.
 */
-void ViewManager::unregisterView(View* view)
+void ViewManager::viewRemoved()
 {
-    logdbg << view->getName().c_str();
-    traced_assert(view);
-    traced_assert(isRegistered(view));
-
-    std::map<std::string, View*>::iterator it;
-
-    it = views_.find(view->instanceName());
-    views_.erase(it);
-
-    // a removed view can no longer report processingFinishedSignal - drop it from the
-    // progress tracking and re-evaluate a deferred done edge waiting on it
-    pending_views_.erase(view);
-
     if (loading_done_deferred_)
-        viewProcessingFinishedSlot();
-}
-
-/**
-*/
-bool ViewManager::isRegistered(View* view)
-{
-    logdbg;
-    traced_assert(view);
-
-    std::map<std::string, View*>::iterator it;
-
-    it = views_.find(view->instanceName());
-
-    return !(it == views_.end());
-}
-
-/**
-*/
-void ViewManager::removeContainer(std::string instance_name)
-{
-    std::map<std::string, ViewContainer*>::iterator it;
-
-    logdbg << "instance " << instance_name;
-
-    it = containers_.find(instance_name);
-
-    if (it != containers_.end())
-    {
-        containers_.erase(it);
-
-        return;
-    }
-
-    throw std::runtime_error("ViewManager: removeContainer:  key not found");
-}
-
-/**
-*/
-void ViewManager::removeContainerWidget(std::string instance_name)
-{
-    std::map<std::string, ViewContainerWidget*>::iterator it;
-
-    logdbg << "instance " << instance_name;
-
-    it = container_widgets_.find(instance_name);
-
-    if (it != container_widgets_.end())
-    {
-        container_widgets_.erase(it);
-
-        return;
-    }
-
-    throw std::runtime_error("ViewManager: removeContainer: key not found");
-}
-
-/**
-*/
-void ViewManager::deleteContainerWidget(std::string instance_name)
-{
-    std::map<std::string, ViewContainerWidget*>::iterator it;
-
-    logdbg << "instance " << instance_name;
-
-    it = container_widgets_.find(instance_name);
-
-    if (it != container_widgets_.end())
-    {
-        it->second->deleteLater();
-        container_widgets_.erase(it);
-
-        return;
-    }
-
-    throw std::runtime_error("ViewManager: deleteContainerWidget: key not found");
-}
-
-/**
-*/
-void ViewManager::viewShutdown(View* view, const std::string& err)
-{
-    delete view;
-
-    if (err.size())
-        QMessageBox::critical(QApplication::activeWindow(), "View Shutdown", QString::fromStdString(err));
+        viewProcessingFinished(false);
 }
 
 /**
@@ -1157,8 +825,12 @@ void ViewManager::databaseOpenedSlot()
 {
     loginf;
 
-    for (auto& view_it : views_)
-        view_it.second->databaseOpened();
+    if (view_ui_)
+        view_ui_->databaseOpened();
+
+    traced_assert(view_points_model_);
+    view_points_model_->clearViewPoints();
+    view_points_model_->loadViewPoints();
 
     emit databaseOpenedSignal();
 }
@@ -1178,8 +850,11 @@ void ViewManager::databaseClosedSlot()
 
     clearDataInViews();
 
-    for (auto& view_it : views_)
-        view_it.second->databaseClosed();
+    if (view_ui_)
+        view_ui_->databaseClosed();
+
+    traced_assert(view_points_model_);
+    view_points_model_->clearViewPoints();
 
     emit databaseClosedSignal();
 }
@@ -1202,7 +877,6 @@ void ViewManager::loadingStartedSlot()
     reload_needed_ = false;
     loading_done_dispatched_ = false;
     loading_done_deferred_ = false; // a deferred done of a superseded load is dropped
-    pending_views_.clear();
 
     // start the load dialog/cursor here (fired off the op's startedSignal, so after the
     // engine's single-op wait - the outgoing load is already cleaned up). Only for an
@@ -1210,10 +884,11 @@ void ViewManager::loadingStartedSlot()
     if (auto* op = dynamic_cast<LoadOperation*>(current_source_.get()))
         load_controller_->begin(*op);
 
-    loginf << "begin, " << views_.size() << " views";
+    loginf << "begin, " << numViews() << " views";
 
-    for (auto& view_it : views_)
-        view_it.second->loadingStarted();
+    // also drops the views the view phase of a superseded load still waited on
+    if (view_ui_)
+        view_ui_->loadingStarted();
 
     // bookend for external UI/view chrome consumers (owned here, not the manager)
     emit loadingStartedSignal();
@@ -1258,29 +933,13 @@ void ViewManager::sourceDataChangedSlot(const std::vector<std::string>& names, b
     if (!names.empty())
         applyCarriedSelection(names);
 
-    loginf << "begin, " << views_.size() << " views, requires_reset " << reset;
+    loginf << "begin, " << numViews() << " views, requires_reset " << reset;
 
-    using namespace boost::posix_time;
-    ptime tmp_time;
+    // live ticks only reach the views following live data
+    const bool live_running = app_state_.appMode() == AppMode::LiveRunning;
 
-    bool live_running = app_state_.appMode() == AppMode::LiveRunning;
-
-    for (auto& view_it : views_)
-    {
-        // live ticks only reach views following live data, the others were cleared on live entry
-        if (live_running && !view_it.second->followsLiveData())
-            continue;
-
-        tmp_time = microsec_clock::local_time();
-
-        // the single data-delivery callback: the view pulls buffers/index from the source
-        // in its updateFromSource_impl (finalizing on last=true); an item provider (geo,
-        // owned by the derived widget) is fed here too. names empty on the last=true finalize.
-        view_it.second->updateFromSource(*current_source_, names, reset, last);
-
-        loginf << "view " << view_it.first << " took "
-               << String::timeStringFromDouble((microsec_clock::local_time() - tmp_time).total_milliseconds() / 1000.0, true);
-    }
+    if (view_ui_)
+        view_ui_->updateFromSource(*current_source_, names, reset, last, live_running);
 
     // distribution side-effects: data-source loaded counts (per arrival) + status-widget
     // trigger (once, on the finalize event)
@@ -1398,8 +1057,8 @@ void ViewManager::issueLoad(const LoadRequest& req, bool blocking)
     captureSelection();
 
     // the layer trees keep their data rows (stale) until the new data arrives
-    for (auto& view_it : views_)
-        view_it.second->beginDataReload();
+    if (view_ui_)
+        view_ui_->beginDataReload();
 
     clearDataInViews();
 
@@ -1576,13 +1235,12 @@ void ViewManager::loadingDoneSlot() // emitted when all dbconts have finished lo
         // (preserves the former finishLoading ordering: set selection -> loadingDone redraw)
         doViewPointAfterLoad();
 
-        loginf << "begin, " << views_.size() << " views";
+        loginf << "begin, " << numViews() << " views";
 
-        load_controller_->beginViewPhase(static_cast<unsigned int>(views_.size()));
+        load_controller_->beginViewPhase(numViews());
 
         using namespace boost::posix_time;
-        ptime tmp_time;
-        ptime loop_start = microsec_clock::local_time();
+        const ptime loop_start = microsec_clock::local_time();
 
         // Threshold: only pump events between views once the loop has been running
         // for a while. Short loops (typical UI test loads, ~1-2 s total) finish
@@ -1592,26 +1250,22 @@ void ViewManager::loadingDoneSlot() // emitted when all dbconts have finished lo
         // and start pumping, restoring responsiveness for the user.
         constexpr int pump_threshold_ms = 3000;
 
-        for (auto& view_it : views_)
+        auto viewDone = [ & ] (bool pending)
         {
-            tmp_time = microsec_clock::local_time();
-            view_it.second->loadingDone();
-            loginf << "view " << view_it.first << " took "
-                   << String::timeStringFromDouble((microsec_clock::local_time() - tmp_time).total_milliseconds() / 1000.0, true);
-
             // Progress reflects views that have FINISHED processing, not ones that
             // merely started: a view processing asynchronously returns from
             // loadingDone() immediately, and advances the bar from
-            // viewProcessingFinishedSlot once its work is committed.
-            if (view_it.second->hasPendingProcessing())
-                pending_views_.insert(view_it.second);
-            else
+            // viewProcessingFinished once its work is committed.
+            if (!pending)
                 load_controller_->advanceViewPhase();
 
             auto elapsed_ms = (microsec_clock::local_time() - loop_start).total_milliseconds();
             if (elapsed_ms > pump_threshold_ms)
                 pumpLoadingEvents();
-        }
+        };
+
+        if (view_ui_)
+            view_ui_->loadingDone(viewDone);
 
         // selection carry-over consumed for this load; drop any leftover (unmatched) rec nums
         carried_selection_.clear();
@@ -1639,10 +1293,6 @@ void ViewManager::loadingDoneSlot() // emitted when all dbconts have finished lo
  */
 void ViewManager::finishLoadingDone()
 {
-    // the view phase is over: a late completion must not advance the progress of a
-    // dialog that is about to be destroyed
-    pending_views_.clear();
-
     // Close the dialog OUTSIDE the re-entrancy guard (processing_data_ == false) so its
     // processEvents flushes any deferred view redraw (e.g. the geo view's) now, while the
     // dialog is still up - not after the load is marked done. Matches the pre-refactor
@@ -1666,10 +1316,9 @@ void ViewManager::finishLoadingDone()
 }
 
 /**
- * A view finished its asynchronous processing. Releases the deferred done edge once no
- * view is pending anymore. No-op outside a deferred completion (loading_done_deferred_ unset).
+ * A view started its asynchronous processing.
  */
-void ViewManager::viewProcessingStartedSlot()
+void ViewManager::viewProcessingStarted()
 {
     // during a load cycle its own dialog covers the busy state; during shutdown the
     // ux is being torn down
@@ -1680,8 +1329,10 @@ void ViewManager::viewProcessingStartedSlot()
 }
 
 /**
+ * A view finished its asynchronous processing. Releases the deferred done edge once no
+ * view is pending anymore. No-op outside a deferred completion (loading_done_deferred_ unset).
  */
-void ViewManager::viewProcessingFinishedSlot()
+void ViewManager::viewProcessingFinished(bool was_pending)
 {
     // a completion arriving during shutdown must not drive the load UX any more: the
     // views and the progress dialog are being torn down around it
@@ -1690,9 +1341,7 @@ void ViewManager::viewProcessingFinishedSlot()
 
     // advance the view phase for the view that just finished - the dispatch loop only
     // advanced for the views that were already done when it dispatched them
-    View* view = qobject_cast<View*>(sender());
-
-    if (view && !view->hasPendingProcessing() && pending_views_.erase(view))
+    if (was_pending)
         load_controller_->advanceViewPhase();
 
     // interactive busy state: close it once every view committed
@@ -1732,10 +1381,9 @@ void ViewManager::beginLiveSession()
     reload_needed_ = false;
     loading_done_dispatched_ = false;
     loading_done_deferred_ = false; // a deferred done of a superseded load is dropped
-    pending_views_.clear();
 
-    for (auto& view_it : views_)
-        view_it.second->loadingStarted();
+    if (view_ui_)
+        view_ui_->loadingStarted();
 
     emit loadingStartedSignal();
 }
@@ -1759,8 +1407,8 @@ void ViewManager::endLiveSession()
         QScopedValueRollback<bool> guard(processing_data_, true);
         QScopedValueRollback<std::string> name_guard(current_dispatch_, "endLiveSession");
 
-        for (auto& view_it : views_)
-            view_it.second->loadingDone();
+        if (view_ui_)
+            view_ui_->loadingDone({}); // no progress
     }
 
     loading_done_dispatched_ = true;
@@ -1823,27 +1471,9 @@ void ViewManager::appModeSwitchSlot (AppMode app_mode_previous, AppMode app_mode
         live_controller_->stopSession(); // disarm ticks + drop the live cache
     }
 
-    for (auto& view_it : views_)
-    {
-        view_it.second->appModeSwitch(app_mode_previous, app_mode_current);
-
-        if (app_mode_current == AppMode::LiveRunning)
-        {
-            bool follows_live = view_it.second->followsLiveData();
-
-            view_it.second->enableInViewDeck(follows_live);
-
-            // views not following the live ticks would keep showing data of the previous source (e.g. the
-            // table view with row indices into buffers the ticks change) => empty until the next offline
-            // or paused display load
-            if (!follows_live)
-                view_it.second->clearData();
-        }
-        else
-        {
-            view_it.second->enableInViewDeck(true);
-        }
-    }
+    // views not following the live ticks are disabled and emptied in live
+    if (view_ui_)
+        view_ui_->appModeSwitch(app_mode_previous, app_mode_current);
 
     // live-session bookends: entering the session opens the "one long load cycle", leaving it
     // closes it. These are distinct from the offline load bookends (loadingStarted/DoneSlot,
@@ -1856,96 +1486,13 @@ void ViewManager::appModeSwitchSlot (AppMode app_mode_previous, AppMode app_mode
 }
 
 /**
-*/
-View* ViewManager::latestView()
-{
-    std::uint64_t latest = 0;
-    View* latest_view = nullptr;
-
-    for (const auto& elem : views_)
-    {
-        if (elem.second->created() > latest)
-        {
-            latest      = elem.second->created();
-            latest_view = elem.second;
-        }
-    }
-
-    return latest_view;
-}
-
-/**
-*/
-ViewContainerWidget* ViewManager::latestViewContainer()
-{
-    std::uint64_t latest = 0;
-    ViewContainerWidget* latest_container = nullptr;
-
-    for (const auto& elem : container_widgets_)
-    {
-        if (elem.second->viewContainer().created() > latest)
-        {
-            latest           = elem.second->viewContainer().created();
-            latest_container = elem.second;
-        }
-    }
-
-    return latest_container;
-}
-
-/**
-*/
-QWidget* ViewManager::viewContainerWidget(const std::string& name)
-{
-    return containerWidget(name);
-}
-
-/**
-*/
-QWidget* ViewManager::latestViewContainerWidget()
-{
-    return latestViewContainer();
-}
-
-/**
-*/
-QWidget* ViewManager::latestViewWidget()
-{
-    auto* view = latestView();
-    if (!view)
-        return nullptr;
-    return view->getCentralWidget()->findChild<ViewWidget*>();
-}
-
-/**
-*/
-bool ViewManager::viewPresetsEnabled() const
-{
-#ifdef SCAN_PRESETS
-    return true;
-#else
-    return false;
-#endif
-}
-
-/**
  * Notifies the view manager that the reload state in a view has changed, 
  * determines the new global reload state, and informs all views about it.
  */
 void ViewManager::notifyReloadStateChanged()
 {
     //query views if one of them needs to reload
-    bool reload_needed = false;
-    for (const auto& elem : views_)
-    {
-        if (!elem.second->reloadNeeded())
-            continue;
-
-        logdbg << "view '" << elem.first << "' needs to reload";
-
-        reload_needed = true;
-        break;
-    }
+    const bool reload_needed = view_ui_ && view_ui_->reloadNeeded();
 
     logdbg << "reload needed before: " << reload_needed_ << ", now: " << reload_needed;
 
@@ -2010,19 +1557,6 @@ bool ViewManager::automaticReloadEnabled() const
 bool ViewManager::automaticRedrawEnabled() const
 {
     return config_.automatic_redraw;
-}
-
-/**
-*/
-void ViewManager::updateFeatures()
-{
-    for (const auto& cw : container_widgets_)
-        if (cw.second)
-            cw.second->updateFeatures();
-    
-    for (const auto& v : views_)
-        if (v.second)
-            v.second->updateFeatures();
 }
 
 // void ViewManager::saveViewAsTemplate (View *view, std::string template_name)

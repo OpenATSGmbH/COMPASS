@@ -40,10 +40,6 @@
 
 #include "tbbhack.h"
 
-#include <QApplication>
-#include <QFileDialog>
-#include <QMessageBox>
-
 namespace EvaluationRequirementResult
 {
 
@@ -316,9 +312,13 @@ void Joined::addSectorDetailsToReport(std::shared_ptr<ResultReport::Report> repo
     // callbacks
     if (canExportCSV())
     {
-        auto exportAsCSV_lambda = [this]() { this->exportAsCSV(); };
+        // the table widget asks for the file and shows a failure
+        auto exportAsCSV_lambda = [ this ] (const std::string& path)
+        {
+            return this->exportAsCSV(path);
+        };
 
-        sec_det_table.registerCallBack("Save Data As CSV", exportAsCSV_lambda);
+        sec_det_table.registerFileCallBack("Save Data As CSV", { "CSV Files (*.csv)", "csv" }, exportAsCSV_lambda);
     }
 
     // details
@@ -346,38 +346,20 @@ void Joined::addSectorDetailsToReport(std::shared_ptr<ResultReport::Report> repo
 
 /**
 */
-bool Joined::exportAsCSV() const
+Result Joined::exportAsCSV(const std::string& filename) const
 {
     if (!canExportCSV())
-        return false;
+        return Result::failed("CSV export not available");
 
     loginf << "start" << type();
-
-    QFileDialog dialog(QApplication::activeWindow());
-    dialog.setFileMode(QFileDialog::AnyFile);
-    dialog.setDirectory(calculator_.manager().appState().lastUsedPath().c_str());
-    dialog.setNameFilter("CSV Files (*.csv)");
-    dialog.setDefaultSuffix("csv");
-    dialog.setAcceptMode(QFileDialog::AcceptMode::AcceptSave);
-
-    if (dialog.exec() != QDialog::Accepted)
-        return true;
-
-    QStringList file_names = dialog.selectedFiles();
-    traced_assert(file_names.size() == 1);
-
-    std::string filename = file_names.at(0).toStdString();
 
     std::ofstream output_file;
     output_file.open(filename, std::ios_base::out);
 
     if (!output_file || !output_file.is_open() || !exportAsCSV(output_file))
-    {
-        QMessageBox::critical(QApplication::activeWindow(), "Error", "Exporting CSV file failed.");
-        return false;
-    }
+        return Result::failed("Exporting CSV file failed.");
 
-    return true;
+    return Result::succeeded();
 }
 
 /**

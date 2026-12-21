@@ -19,13 +19,13 @@
 #include "rtcommand.h"
 
 #include "rtcommand_host.h"
-#include "ui_test_find.h"
+#include "rtcommand_helpers.h"
+#include "rtcommand_object_find.h"
 
 #include <iostream>
 
 #include <QSignalSpy>
 #include <QElapsedTimer>
-#include <QMainWindow>
 
 namespace rtcommand
 {
@@ -68,7 +68,7 @@ QSignalSpy* WaitConditionSignal::createSpy(const QString& obj_name,
         signal_str += "()";
 
     //find signal in objects subtree
-    auto signal_obj = ui_test::findSignal(obj.second, signal_str);
+    auto signal_obj = rtcommand::findSignal(obj.second, signal_str);
     if (!signal_obj.first || signal_obj.second < 0)
         return nullptr;
 

@@ -19,9 +19,6 @@
 
 #include "requirement/base/intervalbase.h"
 #include "requirement/base/intervalbaseconfig.h"
-#include "requirement/base/intervalbaseconfigwidget.h"
-
-class QComboBox;
 
 namespace EvaluationRequirement
 {
@@ -96,22 +93,6 @@ protected:
                                                                               unsigned int sum_uis,
                                                                               unsigned int misses_total) override;
     IdentificationType identification_type_ = IdentificationType::AircraftAddress;
-};
-
-/**
-*/
-class IdentificationCorrectPeriodConfigWidget : public IntervalBaseConfigWidget
-{
-public:
-    IdentificationCorrectPeriodConfigWidget(IdentificationCorrectPeriodConfig& cfg);
-    virtual ~IdentificationCorrectPeriodConfigWidget() = default;
-
-protected:
-    IdentificationCorrectPeriodConfig& config();
-
-    void identificationTypeChanged();
-
-    QComboBox* identification_type_combo_ = nullptr;
 };
 
 }

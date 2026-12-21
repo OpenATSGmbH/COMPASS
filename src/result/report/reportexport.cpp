@@ -23,10 +23,16 @@
 #include "itaskprovider.h"
 #include "viewmanager.h"
 
+#include "taskresult.h"
+
+#include "appstate.h"
 #include "system.h"
+#include "files.h"
 #include "logger.h"
 
-#include <QApplication>
+#include <boost/filesystem.hpp>
+
+#include <algorithm>
 
 namespace ResultReport
 {
@@ -91,6 +97,28 @@ ReportExport::~ReportExport()
 {
 }
 
+/**
+ */
+std::string ReportExport::defaultExportDir(const TaskResult& result) const
+{
+    auto db_fn  = appState().lastDbFilename();
+    auto db_dir = Utils::Files::getDirectoryFromPath(db_fn);
+
+    auto report_dir = (boost::filesystem::path(db_dir) / boost::filesystem::path(Utils::Files::normalizeFilename(result.name(), false))).string();
+
+    loginf << "db_fn " << db_fn << " db_dir " << db_dir
+           << " result_name " << result.name() << " report_dir " << report_dir;
+
+    return report_dir;
+}
+
+/**
+ */
+std::string ReportExport::defaultReportFilename(const TaskResult& result, ReportExportMode mode)
+{
+    return Utils::Files::normalizeFilename(result.name(), false) + reportExportMode2Extension(mode);
+}
+
 AppState& ReportExport::appState() const
 {
     return task_manager_.appState();
@@ -112,6 +140,9 @@ ResultT<nlohmann::json> ReportExport::exportReport(TaskResult& result,
                                                    const std::string& section,
                                                    bool interaction_mode)
 {
+    created_file_.clear();
+    logged_percent_ = 0;
+
     //create exporter
     auto exporter = createExporter(mode, fn, resource_dir, interaction_mode);
     if (!exporter)
@@ -129,6 +160,9 @@ ResultT<nlohmann::json> ReportExport::exportReport(TaskResult& result,
 
     //export using exporter
     auto res = exporter->exportReport(result, section);
+
+    if (res.ok())
+        created_file_ = exporter->createdFile();
 
     task_manager_.viewManager().setLoadDialogsSuppressed(false);
 
@@ -176,6 +210,14 @@ void ReportExport::updateProgress(ReportExporter* exporter)
 
     status_   = exporter->status();
     progress_ = exporter->progress();
+
+    // coarse progress in the log, in steps of 10 percent
+    const int percent = std::min(100, std::max(0, (int)(100.0 * progress_)));
+    if (percent >= logged_percent_ + 10)
+    {
+        logged_percent_ = percent - percent % 10;
+        loginf << "report export " << logged_percent_ << "%: " << status_;
+    }
 
     emit progressChanged();
 }

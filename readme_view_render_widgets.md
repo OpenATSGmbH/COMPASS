@@ -461,6 +461,7 @@ Code state (checked 2026-11-17):
 |---|---|
 | Report GUI | `Section::createContentWidget` (`src/result/report/section.cpp`) builds the content of one section when the user opens that section. Figures are created per section, not for the whole report. |
 | Report GUI | `SectionContentFigure::addContentUI` adds a label and the "View" button. A locked figure gets a placeholder. |
+| Report GUI (update 2026-12-16) | Renamed, behavior unchanged: `Section::loadContents` loads the contents of a section, `ReportDocumentView::buildEntry` (`src/result/report/reportdocumentview.cpp`) builds the section widget from them. `SectionContentFigure::createWidget` returns one container widget with the label, the render widgets and the "View" button, or the placeholder. See `readme_headless.md`, U5 part 6. |
 | Figure content | A figure that is not flagged on demand stores its view point with the annotations in the report (`toJSON_impl`). A report read from the database returns the stored content. Only a figure flagged on demand builds its content at the first use (`viewableContent()`). The only one is the Target Errors Overview of a single evaluation result. |
 | Export | `TaskResult::renderFigure` calls `figure.view()`, waits, and takes one image per view with content. The image name is the view instance name. `SectionContentFigure::obtainImages` uses it as the prefix of the image file. |
 | Export size | There is no size setting. The image has the size of the view widget on the screen. |
@@ -763,7 +764,7 @@ Overlays (P6, decided by the user 2026-11-17):
 - Drawing order: background, grid, national borders and sectors, text labels, legend.
 - The text labels get no legend entry.
 - The grid render widget is the same in the Grid View and in the report. So the Grid View shows the text labels too.
-  - The feature types that a view accepts select the views that open for a figure (`acceptedAnnotationFeatureTypes`, `ViewManager::activateCompatibleViews`). This set stays "grid only" for the Grid View. Else the Grid View opens for every figure with a text feature.
+  - The feature types that a view accepts select the views that open for a figure (`acceptedAnnotationFeatureTypes`, `ViewDeckManager::activateCompatibleViews`, on `ViewManager` until 2026-12-17). This set stays "grid only" for the Grid View. Else the Grid View opens for every figure with a text feature.
   - The text features are read in a second scan, only when a grid annotation is shown.
 - Consequences:
   - Points and circles (for example the yellow circle at the RU position, the RU points of the MLAT RU effect figure) are not in the grid render widget. A figure with a grid and such features still gets the render widget, without them. The "View" button opens the views, and the Geographic View shows all features.

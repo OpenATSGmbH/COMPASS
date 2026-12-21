@@ -19,7 +19,6 @@
 #include "appstate.h"
 #include "viewvariable.h"
 #include "viewasyncprocessor.h"
-#include "viewlayertreemodel.h"
 
 #include "buffer.h"
 #include "dbcontent/dbcontent.h"
@@ -613,10 +612,7 @@ void VariableViewStashModel::selectData(double x_min,
     // Points the user has hidden in the layer panel are not drawn, so they must
     // not be selectable either. The stored hidden ids are the stash group keys,
     // see the leaf payloads' persistenceId().
-    auto* layer_model = layerPanelModel();
-
-    const std::set<std::string> hidden_groups =
-        layer_model ? layer_model->state().hiddenIds() : std::set<std::string>{};
+    const std::set<std::string> hidden_groups = layerPanelHiddenIds();
 
     // Views that pool selected points into one overlay layer draw them under
     // that id, not under their group id. A selected point is therefore shown

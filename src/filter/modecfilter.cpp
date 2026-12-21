@@ -150,7 +150,7 @@ DBFilterWidget* ModeCFilter::createWidget()
 
 void ModeCFilter::reset()
 {
-    widget_->update();
+    notifyChanged(Change::Values);
 }
 
 void ModeCFilter::saveViewPointConditions (nlohmann::json& filters)
@@ -185,8 +185,7 @@ void ModeCFilter::loadViewPointConditions (const nlohmann::json& filters)
         null_wanted_ = false;
 
 
-    if (widget_)
-        widget_->update();
+    notifyChanged(Change::Values);
 }
 
 bool ModeCFilter::activeInLiveMode()

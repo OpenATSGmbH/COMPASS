@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include "compass_task_export.h"
+
 #include <QDialog>
 
 #include <vector>
@@ -38,10 +40,17 @@ class QPushButton;
  * one row per file, columns Filename / Size (MB) / Status. The row data is read
  * from the import source by const reference, the progress values come from the
  * decoder via ASTERIXDecodeStatus.
+ *
+ * Opened by the UI host on the import task's file progress signals; abort requests are
+ * passed on via abortRequestedSignal.
  */
-class ASTERIXImportProgressDialog : public QDialog
+class COMPASS_TASK_API ASTERIXImportProgressDialog : public QDialog
 {
     Q_OBJECT
+
+signals:
+    void abortRequestedSignal();
+
 public:
     ASTERIXImportProgressDialog(const ASTERIXImportSource& source, QWidget* parent = nullptr);
     virtual ~ASTERIXImportProgressDialog();

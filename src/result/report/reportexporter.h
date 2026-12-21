@@ -78,6 +78,8 @@ public:
     const std::string& status() const { return status_; }
     bool isDone() const { return done_; }
 
+    const std::string& createdFile() const { return created_file_; } // file to open for the user, empty if none
+
     static const int TableMaxRows;
     static const int TableMaxColumns;
 
@@ -126,6 +128,7 @@ protected:
     bool hasInteraction() const { return interaction_mode_; }
 
     void setStatus(const std::string& status);
+    void setCreatedFile(const std::string& path) { created_file_ = path; }
 
     std::string storeFile(ResourceDir dir, const std::string& fn) const;
 
@@ -157,6 +160,7 @@ private:
     std::map<SectionContentType, unsigned int> num_contents_exported_;
     bool                                       done_                  = false;
     std::string                                status_;
+    std::string                                created_file_;         // see createdFile()
 };
 
 } // namespace ResultReport

@@ -21,7 +21,7 @@
 
 #include "view.h"
 #include "property.h"
-#include "plotmetadata.h"
+#include "viewannotations.h"
 
 #include <memory>
 #include <set>
@@ -47,26 +47,11 @@ signals:
     void annotationsChangedSignal();
 
 public:
-    struct Annotation
-    {
-        PlotMetadata   metadata;
-        nlohmann::json feature_json;
-    };
-
-    struct AnnotationGroup
-    {
-        std::string             name;
-        std::vector<Annotation> annotations;
-    };
+    typedef view_annotations::Annotation      Annotation;
+    typedef view_annotations::AnnotationGroup AnnotationGroup;
 
     VariableView(nlohmann::json& config, ViewContainer* parent);
     virtual ~VariableView();
-
-    /// The annotations of a view point with the given feature types, in the order the views show them:
-    /// groups sorted by the plot group name, inside a group in the order found.
-    /// The report figures use the same order (report_figure::selectRenderEntries()).
-    static std::vector<AnnotationGroup> scanForAnnotations(const nlohmann::json& view_point,
-                                                           const std::set<std::string>& feature_types);
 
     virtual void loadingDone() override;
 

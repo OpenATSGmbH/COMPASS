@@ -20,9 +20,10 @@
 #include "compass_app_export.h"
 #include "appmode.h"
 #include "autoresumedialog.h"
-#include "imainwindow.h"
+#include "result.h"
 
 #include <QMainWindow>
+#include <QPointer>
 
 #include <memory>
 
@@ -44,8 +45,20 @@ class ViewDeck;
 
 class COMPASS;
 class CompassRoot;
+class EvaluationUIProvider;
+class EvaluationResultMenus;
+class WidgetObjectResolver;
+class ViewDeckManager;
+class AnalyzeDataSourceTask;
+class GPSTrailImportTaskDialog;
+class TaskResultsWidget;
 
-class COMPASS_APP_API MainWindow : public QMainWindow, public IMainWindow
+namespace ResultReport
+{
+enum class ReportExportMode;
+}
+
+class COMPASS_APP_API MainWindow : public QMainWindow
 {
     Q_OBJECT
 signals:
@@ -68,8 +81,23 @@ public slots:
     void loadingStartedSlot();
     void loadingDoneSlot();
 
+    void viewPointsReportStartedSlot(bool interactive);
+
+    void asterixImportDoneSlot();
+    void gpsTrailImportDoneSlot();
+    void radarPlotPositionsDoneSlot();
+
+    void asterixFileProgressStartedSlot();
+    void artasStatusStartedSlot();
+    void reconstructionProgressStartedSlot();
+    void reportExportStartedSlot(const std::string& result_name,
+                                 ResultReport::ReportExportMode mode,
+                                 const std::string& export_dir,
+                                 const std::string& section,
+                                 bool interactive);
+
     void livePauseResumeSlot();
-    void liveStopSlot() override;
+    void liveStopSlot();
 
     void configureDBContentSlot();
 
@@ -80,8 +108,9 @@ public slots:
     void importAsterixFromJSONSlot();
 
     void importGPSTrailSlot();
+    void gpsTrailImportRequestedSlot();
 
-    void importViewPointsSlot() override;
+    void importViewPointsSlot();
 
     void calculateRadarPlotPositionsSlot();
     void calculateAssociationsARTASSlot();
@@ -117,22 +146,24 @@ public:
 
     void disableConfigurationSaving();
 
-    void openExistingDB(const std::string& filename);
-    void createDB(const std::string& filename);
-    void createInMemoryDB(const std::string& future_filename = "");
-    void createDBFromMemory();
+    // DB actions of the UI, failures shown in a box if interactions are allowed
+    Result openExistingDB(const std::string& filename);
+    Result createDB(const std::string& filename);
 
-    void updateMenus() override;
+    void updateMenus();
     void updateBottomWidget();
 
     void loadingStarted();
     void loadingDone();
 
     void selectTool(const std::string& name);
-    void showResult(const std::string& name) override;
+    void showResult(const std::string& name);
 
 protected:
     void createUI();
+    void installContextConflictHandling();
+    void installTaskDecisionHandling();
+    void installCriticalErrorHandling();
     void createMenus();
     void createContextMenu();
     void updateContextMenuTitle();
@@ -149,8 +180,6 @@ protected:
 
     QWidget* main_widget_{nullptr};
     ViewDeck* view_deck_{nullptr};
-
-    bool save_configuration_{true};
 
     // menu
 
@@ -204,10 +233,25 @@ protected:
     std::unique_ptr<AutoResumeDialog> auto_resume_dialog_;
     QTimer* auto_resume_timer_ {nullptr};
 
-    ToolBox* tool_box_ = nullptr;
+    QPointer<GPSTrailImportTaskDialog> gps_trail_import_dialog_; // non-modal, deleted on close
+
+    ToolBox*           tool_box_            = nullptr;
+    TaskResultsWidget* task_results_widget_ = nullptr; // owned by the tool box
+
+    std::unique_ptr<EvaluationUIProvider>  eval_ui_provider_;  // evaluation dialogs (target list, report menus)
+    std::unique_ptr<EvaluationResultMenus> eval_result_menus_; // evaluation entries of the report table menus
+    std::unique_ptr<WidgetObjectResolver>  ui_object_resolver_; // widget roots of the runtime command object paths
+    std::unique_ptr<ViewDeckManager>       view_deck_manager_;  // the views, installed in the view manager
+
+    bool shutdown_started_ = false; // shutdown() entered, it runs only once
 
 private:
     void showCommandShell();
+
+    void runASTERIXImportDialog();
+    void runAnalyzeDataSourceDialog(AnalyzeDataSourceTask& task);
+
+    void showDBError(const Result& result);
 
     CompassRoot& root_; // managers of the upper layers
     COMPASS&     compass_;

@@ -24,20 +24,8 @@
 #include <limits>
 #include <iostream>
 
-#include <Eigen/Core>
-
-#include <QApplication>
 #include <QPainter>
-#include <QDialog>
-#include <QVBoxLayout>
-#include <QHBoxLayout>
-#include <QPushButton>
-#include <QComboBox>
-#include <QCheckBox>
-#include <QDoubleSpinBox>
-#include <QLabel>
-#include <QTimer>
-#include <QElapsedTimer>
+#include <QImage>
 
 /**
  */
@@ -198,13 +186,14 @@ bool LabelPlacementEngine::placeLabels()
 }
 
 /**
+ * Debug image of the current labels in the test window size, empty for less than 2 labels.
  */
-void LabelPlacementEngine::showData(const TestConfig& test_config) const
+QImage LabelPlacementEngine::renderData(const TestConfig& test_config) const
 {
     size_t n = labels_.size();
 
     if (n < 2)
-        return;
+        return {};
 
     std::vector<TestLabel> test_labels(n);
 
@@ -235,296 +224,12 @@ void LabelPlacementEngine::showData(const TestConfig& test_config) const
     //convert coords to test window size in pixels
     computeScreenTransform(config, test_labels);
 
-    //create test dialog
-    QDialog dlg(QApplication::activeWindow());
-
-    QVBoxLayout* layoutv = new QVBoxLayout;
-    dlg.setLayout(layoutv);
-
-    QLabel* label = new QLabel;
-    label->setFixedSize(config.width, config.height);
-
-    QPushButton* closeButton = new QPushButton("Close");
-
-    layoutv->addWidget(label);
-    layoutv->addWidget(closeButton);
-
-    QObject::connect(closeButton, &QPushButton::pressed, &dlg, &QDialog::accept);
-
     QImage img(config.width, config.height, QImage::Format_RGB32);
     img.fill(Qt::white);
 
     renderTestFrame(img, test_labels, config);
-        
-    label->setPixmap(QPixmap::fromImage(img));
 
-    dlg.setWindowModality(Qt::WindowModality::ApplicationModal);
-    dlg.exec();
-}
-
-/**
- */
-void LabelPlacementEngine::runTest(const TestConfig& test_config) const
-{
-    std::vector<Label> labels;
-
-    int n = test_config.num_objects;
-
-    std::vector<TestLabel> test_labels(n);
-
-    double range = 1000.0;
-
-    auto config = test_config;
-    config.speed      *= range;
-    config.radius     *= range;
-    config.label_w    *= range;
-    config.label_h    *= range;
-    config.label_offs *= range;
-
-    //init random labels/positions
-    for (int i = 0; i < n; ++i)
-    {
-        auto& l = test_labels[ i ];
-
-        Eigen::Vector2d pos, dir;
-        pos.setRandom();
-        dir.setRandom();
-        dir.normalize();
-
-        pos += Eigen::Vector2d(1, 1);
-        pos *= 0.5;
-        pos *= range;
-
-        Eigen::Vector2d v;
-        v.setRandom();
-
-        Eigen::Vector3d col;
-        col.setRandom();
-        col += Eigen::Vector3d(1, 1, 1);
-        col *= 0.5;
-
-        double speed = 0.9 + 0.1 * v.x();
-
-        l.label.x_anchor = pos.x();
-        l.label.y_anchor = pos.y();
-        l.label.x        = l.label.x_anchor + config.label_offs;
-        l.label.y        = l.label.y_anchor - config.label_offs;
-        l.label.x_last   = l.label.x;
-        l.label.y_last   = l.label.y;
-        
-        l.label.w        = config.label_w;
-        l.label.h        = config.label_h;
-
-        l.x_init         = l.label.x;
-        l.y_init         = l.label.y;
-        
-        l.dirx           = dir.x();
-        l.diry           = dir.y();
-        l.speed          = speed;
-        l.txt            = "Test" + std::to_string(i); //unique id is important
-        l.color          = QColor(col.x() * 255, col.y() * 255, col.z() * 255);
-    }
-
-    config.roi = QRectF(0, 0, range, range);
-
-    //convert coords to test window size in pixels
-    computeScreenTransform(config, test_labels);
-
-    //show test data in dialog
-    runTest(test_labels, config);
-}
-
-/**
- */
-void LabelPlacementEngine::runTest(const std::vector<TestLabel>& test_labels,
-                                   const TestConfig& test_config) const
-{
-    auto config = test_config;
-
-    std::vector<TestLabel> labels = test_labels;
-
-    //create test dialog
-    QDialog dlg(QApplication::activeWindow());
-
-    QHBoxLayout* layouth = new QHBoxLayout;
-    dlg.setLayout(layouth);
-
-    QLabel* label = new QLabel;
-    label->setFixedSize(config.width, config.height);
-
-    bool runs = false;
-
-    QVBoxLayout* layoutv = new QVBoxLayout;
-
-    layouth->addWidget(label);
-    layouth->addLayout(layoutv);
-
-    QPushButton* runButton = new QPushButton("Run");
-    QPushButton* closeButton = new QPushButton("Close");
-
-    QCheckBox* avoidAnchorsBox = new QCheckBox("Avoid anchors");
-    QCheckBox* avoidROIBox = new QCheckBox("Avoid ROI");
-
-    avoidAnchorsBox->setChecked(true);
-    avoidROIBox->setChecked(true);
-
-    QDoubleSpinBox* radiusBox = new QDoubleSpinBox;
-    radiusBox->setDecimals(6);
-    radiusBox->setMinimum(0);
-    radiusBox->setMaximum(10000000);
-    radiusBox->setValue(config.radius);
-
-    QComboBox* autoCombo = new QComboBox;
-    autoCombo->addItem("None", QVariant(-1));
-    autoCombo->addItem("ForceSimple", QVariant((int)LabelPlacementEngine::Method::ForceBasedSimple));
-    autoCombo->addItem("ForceExtended", QVariant((int)LabelPlacementEngine::Method::ForceBasedExtended));
-    autoCombo->addItem("ForceExact", QVariant((int)LabelPlacementEngine::Method::ForceBasedExact));
-
-    QComboBox* forceDirCombo = new QComboBox;
-    forceDirCombo->addItem("X" , QVariant((int)label_placement::ForceDirection::X ));
-    forceDirCombo->addItem("Y" , QVariant((int)label_placement::ForceDirection::Y ));
-    forceDirCombo->addItem("XY", QVariant((int)label_placement::ForceDirection::XY));
-    forceDirCombo->setCurrentIndex(2);
-
-    layoutv->addWidget(autoCombo);
-    layoutv->addWidget(forceDirCombo);
-    layoutv->addWidget(avoidAnchorsBox);
-    layoutv->addWidget(avoidROIBox);
-    layoutv->addWidget(radiusBox);
-
-    layoutv->addSpacerItem(new QSpacerItem(5, 5, QSizePolicy::Fixed, QSizePolicy::Expanding));
-
-    layoutv->addWidget(runButton);
-    layoutv->addWidget(closeButton);
-
-    QObject::connect(closeButton, &QPushButton::pressed, &dlg, &QDialog::accept);
-
-    //callback for the run button
-    auto runCB = [&] () 
-    {
-        if (runs)
-            runButton->setText("Run");
-        else
-            runButton->setText("Pause");
-
-        runs = !runs;
-    };
-
-    QObject::connect(runButton, &QPushButton::pressed, runCB);
-
-    int n = (int)test_labels.size();
-
-    //updates the display every time the timer elapses
-    auto updateCB = [ & ] () 
-    {
-        if (!runs || n < 1)
-            return;
-
-        config.radius        = radiusBox->value();
-        config.avoid_roi     = avoidROIBox->isChecked();
-        config.avoid_anchors = avoidAnchorsBox->isChecked();
-
-        const int w = test_config.width;
-        const int h = test_config.height;
-
-        //init display image
-        QImage img(w, h, QImage::Format_RGB32);
-        img.fill(Qt::white);
-
-        //update position and init labels
-        for (int i = 0; i < n; ++i)
-        {
-            auto& l = labels[ i ];
-
-            //this is in label space
-            l.label.x_anchor += l.dirx * config.speed * l.speed;
-            l.label.y_anchor += l.diry * config.speed * l.speed;
-
-            if (config.avoid_roi && !config.roi.isEmpty())
-            {
-                if (l.label.x_anchor < config.roi.left()  || 
-                    l.label.y_anchor < config.roi.top()   || 
-                    l.label.x_anchor > config.roi.right() || 
-                    l.label.y_anchor > config.roi.bottom())
-                {
-                    l.dirx *= -1;
-                    l.diry *= -1;
-                }
-            }
-
-            l.label.x = l.label.x_anchor + config.label_offs;
-            l.label.y = l.label.y_anchor - config.label_offs;
-            l.x_init  = l.label.x;
-            l.y_init  = l.label.y;
-        }
-
-        int mode = autoCombo->currentData().toInt();
-
-        //place labels automatically if desired
-        if (mode >= 0)
-        {
-            QElapsedTimer t;
-            t.start();
-
-            LabelPlacementEngine::Method    method    = (LabelPlacementEngine::Method)mode;
-            label_placement::ForceDirection force_dir = (label_placement::ForceDirection)forceDirCombo->currentData().toInt();
-
-            LabelPlacementEngine labelPlacement;
-            auto& settings = labelPlacement.settings();
-            settings.method           = method;
-            settings.roi              = config.roi;
-
-            settings.fb_avoid_anchors = config.avoid_anchors;
-            settings.fb_anchor_radius = config.radius;
-            settings.fb_avoid_roi     = config.avoid_roi;
-
-            settings.fbe_anchor_radius = config.radius;
-            settings.fbe_force_dir     = force_dir;
-
-            //collect labels to place
-            for (int i = 0; i < n; ++i)
-            {
-                auto& l = labels[ i ];
-                labelPlacement.addLabel(l.txt, 
-                                        l.label.x_anchor, 
-                                        l.label.y_anchor, 
-                                        l.label.w, 
-                                        l.label.h, 
-                                        &l.label.x, 
-                                        &l.label.y);
-            }
-
-            //run placement
-            labelPlacement.placeLabels();
-
-            //retrieve optimized position
-            for (int i = 0; i < n; ++i)
-            {
-                auto& l = labels[ i ];
-                const auto& l_opt = labelPlacement.getLabel(i);
-                l.label.x = l_opt.x;
-                l.label.y = l_opt.y;
-            }
-
-            loginf << "auto placement of labels in " << t.elapsed() << "ms";
-        }
-        
-        renderTestFrame(img, labels, config);
-        
-        //show new canva
-        label->setPixmap(QPixmap::fromImage(img));
-
-        loginf << "update " << label->width() << "x" << label->height();
-    };
-
-    //run update every 1s
-    QTimer t;
-    t.setInterval(config.interval_ms);
-    t.setSingleShot(false);
-    QObject::connect(&t, &QTimer::timeout, updateCB);
-    t.start();
-
-    dlg.exec();
+    return img;
 }
 
 /**

@@ -28,6 +28,7 @@
 #include "json_fwd.hpp"
 
 #include <QObject>
+#include <QString>
 
 #include <memory>
 #include <future>
@@ -47,7 +48,6 @@ class Variable;
 class MetaVariable;
 }
 
-class QProgressDialog;
 
 class COMPASS_TASK_API ReconstructorTask : public Task, public Configurable
 {
@@ -102,6 +102,11 @@ public:
 signals:
     void configChanged();
 
+    // progress of a run, shown by the UI (progressText(), progressValue(), progressCancellable(), done())
+    void progressStartedSignal();
+    void progressChangedSignal();
+    void progressEndedSignal(); // run without user interaction done: the display closes itself
+
 public slots:
     void deleteCalculatedReferencesDoneSlot();
     void deleteTargetsDoneSlot();
@@ -114,8 +119,6 @@ public slots:
     void processingDoneSlot();
     void writeDoneSlot();
 
-    void runCancelledSlot();
-
     void updateProgressSlot(const QString& msg, bool add_slice_progress, int slice_idx = -1); // -1 = current_slice_idx_
 
 public:
@@ -123,6 +126,13 @@ public:
     DECLARE_SUBCONFIGURABLE_FACTORY(reconstructorFactory, ReconstructorBase, ReconstructorTask, OnePerClass)
 
     ReconstructorTask(nlohmann::json& config, TaskManager* parent);
+
+    // progress of the running (or last) run
+    const QString& progressText() const { return progress_text_; } // rich text
+    int progressValue() const { return progress_value_; }          // 0..100
+    bool progressCancellable() const { return progress_cancellable_; }
+
+    void cancelRun(); // cancels the running reconstruction, returns once all of it has stopped
     virtual ~ReconstructorTask();
 
     virtual bool canRun() override;
@@ -170,8 +180,6 @@ public:
     bool skipReferenceDataWriting() const;
     void skipReferenceDataWriting(bool newSkip_reference_data_writing);
 
-    void showDialog();
-
     void checkReconstructor();
 
     virtual void updateFeatures() override final;
@@ -206,7 +214,12 @@ protected:
 
     std::vector<std::unique_ptr<ReconstructorBase>> reconstructors_; // one per factory class, have to be reset after each calculation
 
-    std::unique_ptr<QProgressDialog> progress_dialog_;
+    bool    progress_active_      {false}; // progress shown (from run start until cancel or end)
+    QString progress_text_;                // see progressText()
+    int     progress_value_       {0};
+    bool    progress_cancellable_ {false}; // interactive runs, after the deletion of previous results
+    int     progress_logged_      {0};     // last progress in the log, in percent
+
     boost::posix_time::ptime run_start_time_;
     boost::posix_time::ptime run_start_time_after_del_;
 

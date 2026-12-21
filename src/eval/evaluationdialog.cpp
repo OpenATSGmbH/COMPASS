@@ -76,6 +76,7 @@ EvaluationDialog::EvaluationDialog(EvaluationCalculator& calculator, QWidget* pa
 
     // not evaluate comment
     not_eval_comment_label_ = new QLabel();
+    UI_TEST_OBJ_NAME(not_eval_comment_label_, "not_eval_comment");
     QPalette palette = not_eval_comment_label_->palette();
     palette.setColor(not_eval_comment_label_->foregroundRole(), Qt::red);
     not_eval_comment_label_->setPalette(palette);

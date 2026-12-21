@@ -70,6 +70,8 @@
 #include <osgEarth/Registry>
 #include <osgEarth/ScreenSpaceLayout>
 
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <locale.h>
 #include <thread>
@@ -155,26 +157,6 @@ Client::Client(int& argc,
 
     cout << "COMPASSClient: qt platform in use " << QGuiApplication::platformName().toStdString() << endl;
 
-    {
-        const osgEarth::Capabilities& caps = osgEarth::Registry::instance()->capabilities();
-
-        std::cout << "--- osgEarth Runtime Capabilities ---" << std::endl;
-        std::cout << "Vendor:   " << caps.getVendor() << std::endl;
-        std::cout << "Renderer: " << caps.getRenderer() << std::endl;
-        std::cout << "Version:  " << caps.getVersion() << std::endl;
-
-        if (caps.isCoreProfile()) 
-        {
-            std::cout << "Profile:  CORE (GL3+)" << std::endl;
-        } 
-        else 
-        {
-            std::cout << "Profile:  COMPATIBILITY / LEGACY" << std::endl;
-        }
-
-        std::cout << "GLSL Version: " << caps.getGLSLVersion() << std::endl;
-    }
-
     //set screenspace render bin to a high number, so it does not collide with our other used render bins,
     //otherwise the screen space layer bleeds transforms into our own shaders
     osgEarth::ScreenSpaceLayoutOptions sso = osgEarth::ScreenSpaceLayout::getOptions();
@@ -185,6 +167,9 @@ Client::Client(int& argc,
     po::options_description hidden_options("Hidden options");
 
     desc.add_options()("help", "shows this help message")
+        ("headless", po::bool_switch(&headless_),
+         "runs without a user interface (no main window, no views, no display needed), "
+         "requires --quit or --open_rt_cmd_port")
         ("reset,r", po::bool_switch(&config_and_data_copy_wanted_) ,"resets the user configuration and data")
         ("override_cfg_path", po::value<std::string>(&override_cfg_path_),
          "overrides 'default' config subfolder to other value, e.g. 'org'")
@@ -285,6 +270,7 @@ Client::Client(int& argc,
         ("throw", po::bool_switch(&do_throw_), "")
         ("numerical_crash", po::bool_switch(&do_numerical_crash_), "")
         ("segfault", po::bool_switch(&do_segfault_), "")
+        ("stray_window", po::bool_switch(&do_stray_window_), "") // shows a message box, for the headless guard
         ("sensor_status_hack", po::bool_switch(&do_sensor_status_hack_), "")
         // main-thread stall self-reporting (see main_thread_stall in main.cpp):
         // diagnostic, so opt-in
@@ -323,6 +309,37 @@ Client::Client(int& argc,
         return;
     }
 
+    // headless: without a quit at the end or a command port, nothing would ever end the run
+    if (headless_ && !quit_ && !open_rt_cmd_port_ && !list_contexts_)
+    {
+        cerr << "COMPASSClient: --headless requires --quit or --open_rt_cmd_port" << endl;
+        quit_requested_ = true;
+        exit_code_      = ExitCodeError;
+        return;
+    }
+
+    // the GL capabilities need a GL context, which headless has none of
+    if (!headless_)
+    {
+        const osgEarth::Capabilities& caps = osgEarth::Registry::instance()->capabilities();
+
+        std::cout << "--- osgEarth Runtime Capabilities ---" << std::endl;
+        std::cout << "Vendor:   " << caps.getVendor() << std::endl;
+        std::cout << "Renderer: " << caps.getRenderer() << std::endl;
+        std::cout << "Version:  " << caps.getVersion() << std::endl;
+
+        if (caps.isCoreProfile())
+        {
+            std::cout << "Profile:  CORE (GL3+)" << std::endl;
+        }
+        else
+        {
+            std::cout << "Profile:  COMPATIBILITY / LEGACY" << std::endl;
+        }
+
+        std::cout << "GLSL Version: " << caps.getGLSLVersion() << std::endl;
+    }
+
     checkAndSetupConfig();
 
     // check if more than 1 ASTERIX import operations are defined
@@ -347,6 +364,9 @@ Client::Client(int& argc,
         *ptr = 42;  // Classic segfault
     }
 
+    if (do_stray_window_)
+        QMessageBox::information(nullptr, "Stray Window", "Test of the stray window guard");
+
     if (import_asterix_network_) import_count++;
     if (!import_asterix_filename_.empty()) import_count++;
     if (!import_asterix_filenames_.empty()) import_count++;
@@ -364,7 +384,11 @@ Client::Client(int& argc,
 
 }
 
-bool Client::run ()
+/**
+ * Creates the application, queues the command line steps as runtime commands and runs the event loop.
+ * Returns the exit code of the process.
+ */
+int Client::run()
 {
     // #define TBB_VERSION_MAJOR 4
 
@@ -408,29 +432,36 @@ bool Client::run ()
     // Enable High DPI support
     QGuiApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
 
+    std::unique_ptr<QSplashScreen> splash;
+    boost::posix_time::ptime start_time;
+
     // Fusion respects palette colors uniformly across distros and renders
     // checkbox/radio/slider indicators correctly under the dark palette.
+    // Headless too: needs no display and keeps report figures as in the GUI on all platforms.
     QApplication::setStyle(QStyleFactory::create("Fusion"));
 
-    QPixmap logo_pixmap(Files::getImageFilepath("compass_client.png").c_str());
-    logo_pixmap = logo_pixmap.scaledToWidth(500, Qt::SmoothTransformation);
-    const int padding = 12;
-    QPixmap pixmap(logo_pixmap.width() + 2 * padding, logo_pixmap.height() + 2 * padding);
-    pixmap.fill(Qt::white);
+    if (!headless_)
     {
-        QPainter painter(&pixmap);
-        painter.drawPixmap(padding, padding, logo_pixmap);
-        painter.setPen(QPen(QColor(120, 120, 120), 1));
-        painter.drawRect(0, 0, pixmap.width() - 1, pixmap.height() - 1);
-    }
-    QSplashScreen splash(pixmap);
-    splash.show();
+        QPixmap logo_pixmap(Files::getImageFilepath("compass_client.png").c_str());
+        logo_pixmap = logo_pixmap.scaledToWidth(500, Qt::SmoothTransformation);
+        const int padding = 12;
+        QPixmap pixmap(logo_pixmap.width() + 2 * padding, logo_pixmap.height() + 2 * padding);
+        pixmap.fill(Qt::white);
+        {
+            QPainter painter(&pixmap);
+            painter.drawPixmap(padding, padding, logo_pixmap);
+            painter.setPen(QPen(QColor(120, 120, 120), 1));
+            painter.drawRect(0, 0, pixmap.width() - 1, pixmap.height() - 1);
+        }
+        splash.reset(new QSplashScreen(pixmap));
+        splash->show();
 
-    boost::posix_time::ptime start_time = boost::posix_time::microsec_clock::local_time();
+        start_time = boost::posix_time::microsec_clock::local_time();
 
-    while ((boost::posix_time::microsec_clock::local_time() - start_time).total_milliseconds() < 50)
-    {
-        QCoreApplication::processEvents();
+        while ((boost::posix_time::microsec_clock::local_time() - start_time).total_milliseconds() < 50)
+        {
+            QCoreApplication::processEvents();
+        }
     }
 
     if (open_rt_cmd_port_)
@@ -445,7 +476,12 @@ bool Client::run ()
         root_.reset(new CompassRoot(*config_manager_, app_hooks_));
         compass_ = &root_->compass();
 
-        applyDarkMode(compass_->appState().darkMode());
+        if (!headless_)
+            applyDarkMode(compass_->appState().darkMode());
+
+        // headless: always the bundled font, so the text in exported figures does not depend on the system
+        if (headless_ && bundled_font_size_ <= 0)
+            bundled_font_size_ = 9; // the Windows default
 
         // make system your application font (applies to all widgets)
         if (Utils::System::appDir() != nullptr || bundled_font_size_ > 0)
@@ -499,15 +535,15 @@ bool Client::run ()
         quit_requested_ = true;
         System::printBacktrace();
 
-        return false;
+        return ExitCodeError;
     }
     catch(...)
     {
         logerr << "creating COMPASS instance failed: unknown error";
         quit_requested_ = true;
-        return false;
+        return ExitCodeError;
     }
-    
+
     loginf << "created COMPASS instance";
 
     if (expert_mode_)
@@ -516,30 +552,42 @@ bool Client::run ()
     if (do_sensor_status_hack_)
         compass_->appState().sensorStatusTimeHack(do_sensor_status_hack_);
 
-    MainWindow& main_window = root_->mainWindow();
-    main_window.init();
-    splash.raise();
+    MainWindow* main_window = nullptr;
 
-    start_time = boost::posix_time::microsec_clock::local_time();
-    while ((boost::posix_time::microsec_clock::local_time() - start_time).total_milliseconds()
-            < 10)
+    if (headless_)
     {
-        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-        QThread::msleep(1);
+        loginf << "running headless";
+
+        // no user to answer: tasks run with their defaults, as in a runtime command
+        compass_->appState().allowUserInteractions(false);
     }
-
-    main_window.show();
-    splash.raise();
-
-    start_time = boost::posix_time::microsec_clock::local_time();
-    while ((boost::posix_time::microsec_clock::local_time() - start_time).total_milliseconds()
-            < 10)
+    else
     {
-        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-        QThread::msleep(1);
-    }
+        main_window = &root_->mainWindow();
+        main_window->init();
+        splash->raise();
 
-    splash.finish(&main_window);
+        start_time = boost::posix_time::microsec_clock::local_time();
+        while ((boost::posix_time::microsec_clock::local_time() - start_time).total_milliseconds()
+                < 10)
+        {
+            QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+            QThread::msleep(1);
+        }
+
+        main_window->show();
+        splash->raise();
+
+        start_time = boost::posix_time::microsec_clock::local_time();
+        while ((boost::posix_time::microsec_clock::local_time() - start_time).total_milliseconds()
+                < 10)
+        {
+            QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+            QThread::msleep(1);
+        }
+
+        splash->finish(main_window);
+    }
 
     if (list_contexts_)
     {
@@ -564,7 +612,7 @@ bool Client::run ()
         if (!ctx_man.hasContext(set_context_name_))
         {
             cerr << "Context '" << set_context_name_ << "' does not exist" << endl;
-            return 1;
+            return ExitCodeError;
         }
 
         ctx_man.setActiveContext(set_context_name_);
@@ -574,7 +622,12 @@ bool Client::run ()
     RTCommandManager& rt_man = compass_->rtCommandManager();
 
     if (no_config_save_)
-        main_window.disableConfigurationSaving();
+    {
+        if (main_window)
+            main_window->disableConfigurationSaving(); // also disables its menu action
+        else
+            root_->disableConfigurationSaving();
+    }
 
     try
     {
@@ -796,14 +849,14 @@ bool Client::run ()
 
         // finally => set compass as running
         compass_->appState().phase(AppPhase::Running);
-
-        return true;
     }
     catch (exception& e)
     {
         logerr << "error: " << e.what();
-        return false;
+        return ExitCodeError;
     }
+
+    return exec();
 }
 
 Client::~Client()
@@ -844,6 +897,14 @@ bool Client::notify(QObject* receiver, QEvent* event)
 {
     crash_breadcrumbs::record(receiver, event);
 
+    if (headless_ &&
+        event &&
+        event->type() == QEvent::Show &&
+        receiver &&
+        receiver->isWidgetType() &&
+        static_cast<QWidget*>(receiver)->isWindow())
+        strayWindowShown(static_cast<QWidget*>(receiver));
+
     try
     {
         return QApplication::notify(receiver, event);
@@ -867,6 +928,31 @@ bool Client::notify(QObject* receiver, QEvent* event)
         traced_assert_msg(false, msg.c_str());
     }
     return false;
+}
+
+/**
+ * Headless: a window is shown, e.g. a dialog on a code path that was missed. It would wait for a user who is
+ * not there => logs the window and ends the process with a dedicated exit code.
+ */
+void Client::strayWindowShown(QWidget* window)
+{
+    std::string text;
+    if (auto* box = qobject_cast<QMessageBox*>(window))
+        text = box->text().toStdString();
+
+    // one string: the error stream flushes after its first value
+    const std::string msg = "window shown in headless mode, aborting: class '"
+                          + std::string(window->metaObject()->className())
+                          + "' title '" + window->windowTitle().toStdString() + "'"
+                          + (text.empty() ? std::string() : " text '" + text + "'");
+    logerr << msg;
+
+    System::printBacktrace();
+
+    std::fflush(stdout);
+    std::fflush(stderr);
+
+    std::_Exit(ExitCodeStrayWindow);
 }
 
 bool Client::quitRequested() const { return quit_requested_; }
@@ -1001,6 +1087,9 @@ void Client::checkAndSetupConfig()
         checkNeededActions();
 
         performNeededActions();
+
+        if (quit_requested_)
+            return;
 
         cout << "COMPASSClient: opening simple config file at '" << HOME_CONF_DIRECTORY + "main.conf'"
              << endl;
@@ -1182,6 +1271,16 @@ void Client::performNeededActions()
 {
     if (home_subdir_deletion_wanted_)  // version so old it should be deleted before
     {
+        // headless: nobody to confirm the deletion
+        if (headless_)
+        {
+            cerr << "COMPASSClient: the previous configuration and data in '~/.compass' must be deleted,"
+                 << " start COMPASS once with a user interface or delete the folder" << endl;
+            quit_requested_ = true;
+            exit_code_      = ExitCodeError;
+            return;
+        }
+
         if (QuestionDialog::ask(nullptr, "Delete Previous Configuration & Data",
                 "Complete deletion of the previous configuration and data is required. This will delete"
                 " the folder '~/.compass'. Do you want to continue?"))

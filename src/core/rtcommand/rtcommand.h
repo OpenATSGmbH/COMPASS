@@ -33,8 +33,6 @@
 #include "json_fwd.hpp"
 
 class QObject;
-class QMainWindow;
-class QDialog;
 
 namespace boost
 {

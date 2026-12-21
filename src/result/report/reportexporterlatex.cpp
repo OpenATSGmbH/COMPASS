@@ -42,9 +42,7 @@
 
 #include <boost/filesystem.hpp>
 
-#include <QApplication>
-#include <QDesktopServices>
-#include <QUrl>
+#include <QCoreApplication>
 
 namespace ResultReport
 {
@@ -402,7 +400,7 @@ Result ReportExporterLatex::exportText_impl(SectionContentText& text,
 
 /**
  */
-Result ReportExporterLatex::writePDF() const
+Result ReportExporterLatex::writePDF()
 {
     traced_assert(latex_doc_);
 
@@ -463,17 +461,12 @@ Result ReportExporterLatex::writePDF() const
         logwrn << "writePDF: pdflatex completed with non-fatal warnings:\n"
                << command_out;
 
-    if (settings().open_created_file && hasInteraction())
-    {
-        std::string fullpath = (boost::filesystem::path(exportResourceDir()) / boost::filesystem::path(exportFilename())).string();
-        if (Utils::String::hasEnding(fullpath, ".tex"))
-            Utils::String::replace(fullpath, ".tex", ".pdf");
+    // opened by the UI if wanted
+    std::string fullpath = (boost::filesystem::path(exportResourceDir()) / boost::filesystem::path(exportFilename())).string();
+    if (Utils::String::hasEnding(fullpath, ".tex"))
+        Utils::String::replace(fullpath, ".tex", ".pdf");
 
-        loginf << "opening '" << fullpath << "'";
-
-        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(fullpath))))
-            logerr << "could not open created file";
-    }
+    setCreatedFile(fullpath);
 
     return Result::succeeded();
 }

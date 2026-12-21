@@ -21,7 +21,6 @@
 #include "rtcommand_string.h"
 #include "rtcommand_helpers.h"
 #include "stringconv.h"
-#include "ui_test_find.h"
 #include "appstate.h"
 #include "traced_assert.h"
 
@@ -33,10 +32,6 @@
 #include <boost/optional.hpp>
 
 #include <QObject>
-#include <QMainWindow>
-#include <QApplication>
-#include <QWindow>
-#include <QDialog>
 
 using namespace Utils;
 

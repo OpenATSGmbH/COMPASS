@@ -16,14 +16,13 @@
  */
 
 #include "appstate.h"
+#include "appui.h"
 
 #include "system.h"
 #include "stringconv.h"
 #include "logger.h"
 #include "traced_assert.h"
 
-#include <QApplication>
-#include <QCursor>
 #include <QStandardPaths>
 
 #include <iostream>
@@ -56,7 +55,7 @@ void AppState::appMode(AppMode app_mode)
     loginf << "app_mode_current " << toString(app_mode_)
            << " previous " << toString(last_app_mode);
 
-    QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
+    BusyScope busy(*this);
 
     // Live entry / pause / resume / exit all reduce to the same two steps: switch
     // ASTERIX ingestion (importer first, so no trailing inserts land after a pause),
@@ -67,8 +66,6 @@ void AppState::appMode(AppMode app_mode)
     // slots of appModeSwitchSignal.
     emit appModeAboutToSwitchSignal(last_app_mode, app_mode_);
     emit appModeSwitchSignal(last_app_mode, app_mode_);
-
-    QApplication::restoreOverrideCursor();
 }
 
 /**

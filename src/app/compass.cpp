@@ -16,9 +16,8 @@
  */
 
 #include "compass.h"
-#include "imainwindow.h"
 #include "iviewprovider.h"
-#include "dialogs.h"
+#include "appui.h"
 #include "config.h"
 #include "dbinterface.h"
 #include "dbcontent/dbcontentmanager.h"
@@ -42,9 +41,6 @@
 #include "system.h"
 #include "msghandler.h"
 #include "stringconv.h"
-
-#include <QMessageBox>
-#include <QApplication>
 
 #include <osgDB/Registry>
 
@@ -187,13 +183,6 @@ void COMPASS::createManagers()
 
 /**
  */
-void COMPASS::setMainWindow(IMainWindow* main_window)
-{
-    main_window_ = main_window;
-}
-
-/**
- */
 void COMPASS::setShutdownSequence(const std::function<void()>& sequence)
 {
     shutdown_sequence_ = sequence;
@@ -284,26 +273,25 @@ LogStore& COMPASS::logStore()
     return log_store_;
 }
 
-bool COMPASS::openDBFile(const std::string& filename)
+/**
+ * Notice: the UI shows a failure (MainWindow).
+ */
+Result COMPASS::openDBFile(const std::string& filename)
 {
     loginf << "opening file '" << filename << "'";
 
     traced_assert(!app_state_.dbOpened());
 
-    QApplication::setOverrideCursor(Qt::WaitCursor);
+    BusyScope busy(app_state_);
 
     auto result = openDBFileInternal(filename);
 
     app_state_.lastUsedPath(Files::getDirectoryFromPath(filename));
 
-    QApplication::restoreOverrideCursor();
-
-    if (!result.ok())
-        QMessageBox::critical(QApplication::activeWindow(), "Error", QString::fromStdString(result.error()));
-    else
+    if (result.ok())
         addDBFileToList(filename);
 
-    return result.ok();
+    return result;
 }
 
 Result COMPASS::openDBFileInternal(const std::string& filename)
@@ -340,7 +328,9 @@ Result COMPASS::openDBFileInternal(const std::string& filename)
     return res;
 }
 
-bool COMPASS::createNewDBFile(const std::string& filename)
+/**
+ */
+Result COMPASS::createNewDBFile(const std::string& filename)
 {
     loginf << "creating new file '" << filename << "'";
 
@@ -350,16 +340,10 @@ bool COMPASS::createNewDBFile(const std::string& filename)
 
     app_state_.lastUsedPath(Files::getDirectoryFromPath(filename));
 
-    if (!result.ok())
-    {
-        QMessageBox::critical(QApplication::activeWindow(), "Error", QString::fromStdString(result.error()));
-    }
-    else
-    {
+    if (result.ok())
         addDBFileToList(filename);
-    }
 
-    return result.ok();
+    return result;
 }
 
 Result COMPASS::createNewDBFileInternal(const std::string& filename)
@@ -401,18 +385,15 @@ Result COMPASS::createNewDBFileInternal(const std::string& filename)
     return res;
 }
 
-bool COMPASS::createInMemDBFile(const std::string& future_filename)
+/**
+ */
+Result COMPASS::createInMemDBFile(const std::string& future_filename)
 {
     loginf << "future filename '" << future_filename << "'";
 
     traced_assert(!app_state_.dbOpened());
 
-    auto result = createInMemDBFileInternal(future_filename);
-
-    if (!result.ok())
-        QMessageBox::critical(QApplication::activeWindow(), "Error", QString::fromStdString(result.error()));
-
-    return result.ok();
+    return createInMemDBFileInternal(future_filename);
 }
 
 Result COMPASS::createInMemDBFileInternal(const std::string& future_filename)
@@ -450,37 +431,52 @@ Result COMPASS::createInMemDBFileInternal(const std::string& future_filename)
     return res;
 }
 
-bool COMPASS::createNewDBFileFromMemory()
+/**
+ * Notice: also reached without a UI caller (end of a replay), so the wait display is opened here.
+ */
+Result COMPASS::createNewDBFileFromMemory()
 {
     loginf << "filename '" << inmem_future_filename_ << "'";
 
     traced_assert(canCreateDBFileFromMemory());
 
-    QMessageBox* msg_box = new QMessageBox(Dialogs::statusDialogParent());
+    Result result;
 
-    msg_box->setWindowTitle("Exporting Database");
-    msg_box->setText("Please wait ...");
-    msg_box->setStandardButtons(QMessageBox::NoButton);
-    msg_box->setWindowModality(Qt::ApplicationModal);
-    // do not steal os focus from other applications when popping up
-    msg_box->setAttribute(Qt::WA_ShowWithoutActivating, true);
-    msg_box->show();
+    {
+        ProgressSettings wait_settings;
+        wait_settings.style = ProgressSettings::Style::WaitBox;
+        wait_settings.title = "Exporting Database";
+        wait_settings.text  = "Please wait ...";
 
-    Async::waitAndProcessEventsFor(50);
+        ProgressScope wait_box(app_state_, wait_settings);
 
-    auto result = createNewDBFileFromMemoryInternal();
+        if (wait_box.hasUI())
+            Async::waitAndProcessEventsFor(50);
 
-    //@TODO: filename should be set as last path?
+        result = createNewDBFileFromMemoryInternal();
 
-    msg_box->close();
-    delete msg_box;
+        //@TODO: filename should be set as last path?
+    }
 
-    if (!result.ok())
-        QMessageBox::critical(QApplication::activeWindow(), "Error", QString::fromStdString(result.error()));
-    else
+    if (result.ok())
         addDBFileToList(app_state_.settings().last_db_filename);
-    
-    return result.ok();
+
+    return result;
+}
+
+/**
+ * Ends the live mode: switches to offline, then writes an in-memory database to its file (if possible).
+ */
+Result COMPASS::liveStop()
+{
+    loginf;
+
+    app_state_.appMode(AppMode::Offline);
+
+    if (canCreateDBFileFromMemory())
+        return createNewDBFileFromMemory();
+
+    return Result::succeeded();
 }
 
 Result COMPASS::createNewDBFileFromMemoryInternal()
@@ -509,36 +505,30 @@ Result COMPASS::createNewDBFileFromMemoryInternal()
     return Result::succeeded();
 }
 
-bool COMPASS::exportDBFile(const std::string& filename)
+/**
+ */
+Result COMPASS::exportDBFile(const std::string& filename)
 {
     loginf << "exporting as file '" << filename << "'";
 
     traced_assert(app_state_.dbOpened());
     traced_assert(!app_state_.dbExportInProgress());
 
-    QMessageBox* msg_box = new QMessageBox(Dialogs::statusDialogParent());
+    ProgressSettings wait_settings;
+    wait_settings.style = ProgressSettings::Style::WaitBox;
+    wait_settings.title = "Exporting Database";
+    wait_settings.text  = "Please wait ...";
 
-    msg_box->setWindowTitle("Exporting Database");
-    msg_box->setText("Please wait ...");
-    msg_box->setStandardButtons(QMessageBox::NoButton);
-    msg_box->setWindowModality(Qt::ApplicationModal);
-    // do not steal os focus from other applications when popping up
-    msg_box->setAttribute(Qt::WA_ShowWithoutActivating, true);
-    msg_box->show();
+    ProgressScope wait_box(app_state_, wait_settings);
 
-    Async::waitAndProcessEventsFor(50);
+    if (wait_box.hasUI())
+        Async::waitAndProcessEventsFor(50);
 
     auto result = exportDBFileInternal(filename);
 
     app_state_.lastUsedPath(Files::getDirectoryFromPath(filename));
-    
-    msg_box->close();
-    delete msg_box;
 
-    if (!result.ok())
-        QMessageBox::critical(QApplication::activeWindow(), "Error", QString::fromStdString(result.error()));
-
-    return result.ok();
+    return result;
 }
 
 Result COMPASS::exportDBFileInternal(const std::string& filename)
@@ -568,18 +558,15 @@ Result COMPASS::exportDBFileInternal(const std::string& filename)
     return res;
 }
 
-bool COMPASS::closeDB()
+/**
+ */
+Result COMPASS::closeDB()
 {
     loginf << "closing db file '" << app_state_.settings().last_db_filename << "'";
 
     traced_assert(app_state_.dbOpened());
 
-    auto result = closeDBInternal();
-
-    if (!result.ok())
-        QMessageBox::critical(QApplication::activeWindow(), "Error", QString::fromStdString(result.error()));
-
-    return result.ok();
+    return closeDBInternal();
 }
 
 Result COMPASS::closeDBInternal()
@@ -629,21 +616,6 @@ DBContentManager& COMPASS::dbContentManager()
 {
     traced_assert(managers_.dbcontent_manager);
     return *managers_.dbcontent_manager;
-}
-
-QWidget* COMPASS::viewContainerWidget(const std::string& name)
-{
-    return viewProvider().viewContainerWidget(name);
-}
-
-QWidget* COMPASS::latestViewContainerWidget()
-{
-    return viewProvider().latestViewContainerWidget();
-}
-
-QWidget* COMPASS::latestViewWidget()
-{
-    return viewProvider().latestViewWidget();
 }
 
 /**
@@ -795,14 +767,6 @@ void COMPASS::shutdown()
     loginf << "done. goodbye.";
 }
 
-/**
- */
-IMainWindow& COMPASS::mainWindow()
-{
-    traced_assert(main_window_);
-    return *main_window_;
-}
-
 std::vector<std::string> COMPASS::dbFileList() const
 {
     return db_file_list_.get<std::vector<string>>();
@@ -811,6 +775,8 @@ std::vector<std::string> COMPASS::dbFileList() const
 void COMPASS::clearDBFileList()
 {
     db_file_list_.clear();
+
+    emit dbFileListChangedSignal();
 }
 
 void COMPASS::addDBFileToList(const std::string filename)
@@ -826,6 +792,8 @@ void COMPASS::addDBFileToList(const std::string filename)
         sort(tmp_list.begin(), tmp_list.end());
 
         db_file_list_ = tmp_list;
+
+        emit dbFileListChangedSignal();
     }
 }
 

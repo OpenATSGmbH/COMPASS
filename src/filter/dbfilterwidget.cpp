@@ -20,7 +20,7 @@
 #include "dbfilter.h"
 #include "dbfiltercondition.h"
 #include "files.h"
-//#include "filtermanager.h"
+#include "filtermanager.h"
 #include "global.h"
 #include "logger.h"
 
@@ -105,6 +105,22 @@ DBFilterWidget::DBFilterWidget(DBFilter& filter)
     //createMenu();
 
     update();
+
+    // the filter reports its changes through the filter manager
+    auto filterChangedCB = [ this ] (DBFilter* filter, DBFilter::Change change)
+    {
+        if (filter == &filter_)
+            filterChanged(change);
+    };
+
+    connect(&filter_.filterManager(), &FilterManager::filterChangedSignal, this, filterChangedCB);
+
+    //a filter marked unusable before its widget existed
+    if (filter_.unusable())
+    {
+        collapse();
+        setDisabled(true);
+    }
 }
 
 DBFilterWidget::~DBFilterWidget() {}
@@ -136,17 +152,66 @@ void DBFilterWidget::updateChildWidget()
 
     for (unsigned int cnt = 0; cnt < conditions.size(); cnt++)
     {
+        DBFilterCondition& cond = *conditions.at(cnt);
+
         // set label prefix for subsequent conditions
         if (cnt > 0)
-            conditions.at(cnt)->setLabelPrefix(logic + " ");
+            cond.setLabelPrefix(logic + " ");
         else
-            conditions.at(cnt)->setLabelPrefix("");
+            cond.setLabelPrefix("");
 
-        auto label = conditions.at(cnt)->getLabel();
-        auto edit  = conditions.at(cnt)->getEdit();
+        auto label = new QLabel(QString::fromStdString(cond.labelText()));
 
-        traced_assert(label);
-        traced_assert(edit);
+        auto edit = new QLineEdit(QString::fromStdString(cond.getValue()));
+        edit->setObjectName("filter_condition_" + QString::fromStdString(cond.instanceName()));
+        edit->setMaxLength(16*1024*1024);
+
+        if (!cond.usable())
+        {
+            label->setDisabled(true);
+            edit->setDisabled(true);
+        }
+
+        // invalid typed or stored value (e.g. from the configuration) => colored, reason as tooltip
+        auto updateValueStyle = [ &cond, edit ] ()
+        {
+            // the typed value, else the stored one
+            const std::string reason = cond.lastValueError().empty() ? cond.invalidReason() : cond.lastValueError();
+
+            edit->setStyleSheet(reason.empty() ? "" : LINE_EDIT_INVALID_STYLE);
+            edit->setToolTip(QString::fromStdString(reason));
+        };
+
+        if (cond.usable())
+            updateValueStyle();
+
+        // typed value: stored by the condition if valid, else marked
+        auto inputChanged = [ this, &cond, edit, updateValueStyle ] (const QString& text)
+        {
+            cond.setInputValue(text.toStdString());
+            updateValueStyle();
+
+            conditionChanged();
+        };
+
+        // label or value changed on the data side (reset, view point, filter code)
+        auto condChanged = [ this, &cond, label, edit, updateValueStyle ] ()
+        {
+            label->setText(QString::fromStdString(cond.labelText()));
+
+            const QString value = QString::fromStdString(cond.getValue());
+
+            if (edit->text() != value)
+                edit->setText(value); // validated and styled by inputChanged
+            else
+                updateValueStyle();
+
+            conditionChanged();
+        };
+
+        // edit as context: the connections end with the row's widgets
+        connect(edit, &QLineEdit::textChanged, edit, inputChanged);
+        connect(&cond, &DBFilterCondition::changedSignal, edit, condChanged);
 
         int row = child_layout_->rowCount();
         child_layout_->addWidget(label, row, 0);
@@ -222,6 +287,53 @@ void DBFilterWidget::expand()
 {
     filter_.widgetVisible(true);
     child_->setVisible(true);
+}
+
+/**
+ * Notice: the reactions the filter triggered directly before it lost its widget pointer.
+ */
+void DBFilterWidget::filterChanged(DBFilter::Change change)
+{
+    switch (change)
+    {
+        case DBFilter::Change::Values:
+        {
+            update();
+            break;
+        }
+        case DBFilter::Change::Conditions:
+        {
+            if (filter_.unusable())  // bit of a hack. think about order of generation.
+            {
+                collapse();
+                setDisabled(true);
+            }
+            else
+                updateChildWidget();
+            break;
+        }
+        case DBFilter::Change::Usability:
+        {
+            if (filter_.unusable())
+            {
+                collapse();
+                setDisabled(true);
+            }
+            else
+            {
+                setDisabled(filter_.disabled());
+                expand();
+                update();
+            }
+            break;
+        }
+        case DBFilter::Change::AppMode:
+        {
+            setDisabled(filter_.disabled() || filter_.unusable());
+            update();
+            break;
+        }
+    }
 }
 
 // void DBFilterWidget::possibleSubFilterChange()

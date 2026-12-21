@@ -22,7 +22,6 @@
 #include <functional>
 
 class CompassRoot;
-class QMenu;
 
 namespace rtcommand
 {
@@ -37,8 +36,8 @@ namespace rtcommand
  */
 struct AppHooks
 {
-    std::function<void(rtcommand::RTCommandRegistry&, CompassRoot&)> register_commands;      // extra runtime commands
-    std::function<void(QMenu*, CompassRoot&)>                          add_debug_menu_entries; // debug menu entries (test labs)
+    std::function<void(rtcommand::RTCommandRegistry&, CompassRoot&)> register_commands;  // extra runtime commands
+    std::function<DebugMenuEntries(CompassRoot&)>                     debug_menu_entries; // debug menu entries (test labs)
 
     Plugins plugins; // plugins, their init steps are called by CompassRoot and MainWindow
 };

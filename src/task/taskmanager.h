@@ -41,11 +41,9 @@ class LicenseManager;
 class JobManager;
 class UnitManager;
 class ProjectionManager;
-class IMainWindow;
 class ViewManager;
 class EvaluationManager;
 class FilterManager;
-class TaskResultsWidget;
 class CreateARTASAssociationsTask;
 class GPSTrailImportTask;
 //class GPSImportCSVTask;
@@ -84,7 +82,21 @@ signals:
     void taskResultsChangedSignal();
     void taskResultHeaderChangedSignal(const QString& result_name);
 
+    // for the task results UI
+    void resultsBusyChangedSignal(bool busy) const; // a result is written or its content loaded
+    void databaseAboutToCloseSignal();             // release report reads of the database
+    void storeBackupSectionSignal();
+    void restoreBackupSectionSignal();
+    void selectResultIDSignal(const std::string& id, bool show_figure); // select in the results widget
     void taskRadarPlotPositionsDoneSignal();
+
+    // a report export run (export_dir as used, interactive: started by the UI, which shows its own dialog)
+    void reportExportStartedSignal(const std::string& result_name,
+                                   ResultReport::ReportExportMode mode,
+                                   const std::string& export_dir,
+                                   const std::string& section,
+                                   bool interactive);
+    void reportExportDoneSignal();
 
 public slots:
     void databaseOpenedSlot();
@@ -115,8 +127,7 @@ public:
                      UnitManager& unit_manager,
                      ProjectionManager& proj_man,
                      LicenseManager& license_manager);
-    bool checkWired() const override; // without the main window, set later
-    void setMainWindow(IMainWindow& main_window) { main_window_ = &main_window; }
+    bool checkWired() const override;
 
     ViewManager& viewManager() override;
     EvaluationManager& evaluationManager();
@@ -125,7 +136,6 @@ public:
     JobManager& jobManager();
     UnitManager& unitManager();
     ProjectionManager& projectionManager();
-    IMainWindow& mainWindow();
 
     virtual ~TaskManager();
 
@@ -151,8 +161,6 @@ public:
     /// Analyze task bound to the DSType ("MLAT", "ADSB", "SMR"), nullptr if unknown.
     AnalyzeDataSourceTask* analyzeDataSourceTask(const std::string& ds_type) const;
 
-    TaskResultsWidget* widget();
-
     void beginTaskResultWriting(const std::string& name,
                                 task::TaskResultType type,
                                 bool clear_existing = true) override;
@@ -160,7 +168,7 @@ public:
     std::shared_ptr<TaskResult>& currentResult() override;
     std::shared_ptr<ResultReport::Report>& currentReport() override;
     void endTaskResultWriting(bool store_result,
-                              bool show_dialog = false) override;
+                              bool show_progress = false) override;
 
     const std::map<unsigned int, std::shared_ptr<TaskResult>>& results() const;
     std::shared_ptr<TaskResult> result(unsigned int id) const; // get existing result
@@ -168,11 +176,14 @@ public:
     bool hasResult (const std::string& name) const override;
     bool removeResult(const std::string& name, 
                       bool inform_changes = true);
-    ResultT<nlohmann::json> exportResult(const std::string& name, 
+    // empty export_dir / filename = the defaults of ReportExport
+    ResultT<nlohmann::json> exportResult(const std::string& name,
                                          ResultReport::ReportExportMode mode,
-                                         bool no_interaction_mode = false,
-                                         const boost::optional<std::string>& export_dir = boost::optional<std::string>(),
-                                         const std::string& section = std::string());
+                                         const std::string& export_dir,
+                                         const std::string& filename,
+                                         const std::string& section,
+                                         bool interactive);
+    ResultReport::ReportExport& reportExport() { return *report_export_; }
     
     std::shared_ptr<TaskResult> createResult(unsigned int id,
                                              task::TaskResultType type) override;
@@ -187,7 +198,7 @@ public:
 
     std::shared_ptr<ResultReport::SectionContent> loadContent(ResultReport::Section* section,
                                                               unsigned int content_id,
-                                                              bool show_dialog = false) const override;
+                                                              bool show_progress = false) const override;
 
     ResultT<nlohmann::json> loadResultContent(unsigned int result_id) const override;
 
@@ -224,7 +235,6 @@ protected:
     UnitManager*               unit_manager_    = nullptr;
     ProjectionManager*         proj_man_        = nullptr;
     LicenseManager*            license_manager_ = nullptr;
-    IMainWindow*               main_window_     = nullptr;
 
     // tasks
     std::unique_ptr<ASTERIXImportTask> asterix_importer_task_;
@@ -239,8 +249,6 @@ protected:
     std::unique_ptr<AnalyzeDataSourceTask> analyze_smr_data_source_task_;
 
     std::map<std::string, Task*> tasks_;
-
-    TaskResultsWidget* widget_{nullptr}; // deleted by qt
 
     std::map<unsigned int, std::shared_ptr<TaskResult>> results_; // id -> result
     std::shared_ptr<TaskResult> current_result_;

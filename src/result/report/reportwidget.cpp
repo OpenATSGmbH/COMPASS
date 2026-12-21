@@ -47,6 +47,7 @@ namespace ResultReport
 
 const std::string ReportWidget::FieldConfigScrollPosV = "container_scroll_pos_v";
 const std::string ReportWidget::FieldConfigScrollPosH = "container_scroll_pos_h";
+const std::string ReportWidget::FieldConfigViewState  = "widget_view_state";
 
 namespace
 {
@@ -176,6 +177,7 @@ ReportWidget::~ReportWidget()
     document_view_->clear();
 
     QObject::disconnect(report_clear_connection_);
+    QObject::disconnect(report_contents_connection_);
 }
 
 void ReportWidget::setReport(const std::shared_ptr<Report>& report)
@@ -183,12 +185,17 @@ void ReportWidget::setReport(const std::shared_ptr<Report>& report)
     document_view_->clear();
 
     QObject::disconnect(report_clear_connection_);
+    QObject::disconnect(report_contents_connection_);
 
     tree_model_.setReport(report);
     report_ = report;
 
     report_clear_connection_ = connect(report.get(), &Report::aboutToClearSignal,
                                        this, &ReportWidget::reportAboutToClearSlot);
+
+    //contents changed (e.g. on-demand contents cleared) => the shown sections are built again
+    report_contents_connection_ = connect(report.get(), &Report::contentsChangedSignal,
+                                          document_view_, &ReportDocumentView::rebuildEntries);
 
     tree_view_->setRootIsDecorated(false);
     tree_view_->expandToDepth(3);
@@ -213,6 +220,7 @@ void ReportWidget::clear()
     document_view_->clear();
 
     QObject::disconnect(report_clear_connection_);
+    QObject::disconnect(report_contents_connection_);
 
     tree_model_.clear();
     report_.reset();
@@ -235,6 +243,13 @@ void ReportWidget::releaseDocument()
 {
     document_view_->clear();
     document_outdated_ = true;
+}
+
+/**
+ */
+void ReportWidget::setMenuProvider(task::TaskResultType type, IResultMenuProvider* menu_provider)
+{
+    document_view_->setMenuProvider(type, menu_provider);
 }
 
 /**
@@ -606,9 +621,13 @@ nlohmann::json ReportWidget::currentSectionConfig() const
     if (!current_section_)
         return {};
 
+    //state of the contents (e.g. table sorting)
     auto config = current_section_->jsonConfig();
     if (!config.is_object() || config.empty())
         return {};
+
+    //state of the content widgets (e.g. table scroll positions, selection)
+    config[ FieldConfigViewState  ] = document_view_->sectionViewState(current_section_);
 
     config[ FieldConfigScrollPosV ] = document_view_->offsetInCurrentSection();
     config[ FieldConfigScrollPosH ] = document_view_->horizontalScrollBar()->value();
@@ -633,8 +652,11 @@ bool ReportWidget::configureSection(const nlohmann::json& config)
 
     Section* section = current_section_;
 
-    //configure the contents first, the scroll position belongs to the configured layout
+    //configure the contents and their widgets first, the scroll position belongs to the configured layout
     bool ok = section->configure(config);
+
+    if (config.contains(FieldConfigViewState))
+        document_view_->setSectionViewState(section, config[ FieldConfigViewState ]);
 
     if (scroll_pos_v >= 0)
         document_view_->scrollToSection(section, scroll_pos_v, false);

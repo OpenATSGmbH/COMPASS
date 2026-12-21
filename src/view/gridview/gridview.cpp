@@ -41,8 +41,6 @@
 #include "logger.h"
 #include "latexvisitor.h"
 
-#include <QApplication>
-
 /**
 */
 GridView::Settings::Settings() 

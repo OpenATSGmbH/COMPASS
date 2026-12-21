@@ -58,7 +58,7 @@ public:
     /// Bin indices as HistogramViewRenderWidget::binRange() gives them.
     void zoomToBins(unsigned int first, unsigned int last);
     void resetZoom();
-    void selectBins(unsigned int first, unsigned int last);
+    void selectBins(unsigned int first, unsigned int last, bool add_to_selection); // add: keep the current selection
 
     ViewInfos viewInfo() const;
 

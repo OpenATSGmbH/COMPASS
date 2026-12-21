@@ -18,6 +18,7 @@
 #pragma once
 
 #include "layertreeitem.h"
+#include "dbcontentleafpayload.h"
 
 #include <QVariant>
 
@@ -25,40 +26,6 @@
 #include <optional>
 #include <string>
 #include <vector>
-
-/**
- * Abstract view-supplied adapter for the leaf payload of a DBContent row.
- *
- * Owned by the view (typically one-per-series in a vector kept alive for the
- * lifetime of the model). The DBContentLeafItem stores a raw pointer
- * back into this and forwards visibility / custom-column queries.
- *
- * Notes:
- *  - color() is read when the leaf gets the payload (construction or rebind on
- *    an update); a color mode change updates the tree with new payloads.
- *  - setVisible is called on every effective-hidden-state change and on rebind.
- */
-class DBContentLeafPayload
-{
-public:
-    virtual ~DBContentLeafPayload() = default;
-
-    virtual std::string name() const = 0;
-    virtual unsigned int count() const = 0;
-    virtual unsigned int nullCount() const { return 0; }
-
-    virtual QColor color() const = 0;
-    /// Push visibility through to the underlying data (e.g. DataSeries::visible).
-    virtual void setVisible(bool) = 0;
-
-    /// Stable id of the layer (leaf key, effective-hidden ids for the view's data
-    /// filter). Empty string = no id.
-    virtual std::string persistenceId() const = 0;
-
-    /// Optional per-column data. `view_col_idx` is the zero-based index of
-    /// the custom column as registered by the view (i.e. model column minus 2).
-    virtual QVariant customColumn(int /*view_col_idx*/) const { return {}; }
-};
 
 // ---------------------------------------------------------------------------
 

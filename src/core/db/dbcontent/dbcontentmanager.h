@@ -67,7 +67,6 @@ namespace dbContent
     class ReportContent;
     class VariableSet;
     class Target;
-    class TargetListWidget;
     class VariableSet;
 }
 
@@ -87,6 +86,7 @@ signals:
     void dbContentStatusChanged();
     void reportContentsChangedSignal(); // the offered Report Variables changed
     void associationStatusChangedSignal();
+    void databaseClosedSignal(); // after the targets were cleared
 
     // loading bookends moved to ViewManager (loadingStarted/DoneSignal) - the manager's
     // loads may be issuer-private batch loads that must not drive view/UI chrome
@@ -222,8 +222,7 @@ public:
     std::set<unsigned int> getIgnoredUTNs() const;
 
     const dbContent::TargetModel* targetModel() const;
-    dbContent::TargetListWidget* targetListWidget();
-    void resizeTargetListWidget();
+    dbContent::TargetModel* targetModel(); // e.g. for the target list widget
 
     std::string utnComment (unsigned int utn);
     void utnComment (unsigned int utn, std::string value);
@@ -290,7 +289,6 @@ protected:
     std::unique_ptr<DBContentDB> content_db_; // created in setManagers()
 
     std::unique_ptr<dbContent::TargetModel> target_model_;
-    dbContent::TargetListWidget* target_list_widget_{nullptr}; // deleted by qt
 
     bool has_associations_{false};
     std::string associations_id_;

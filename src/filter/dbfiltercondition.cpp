@@ -23,13 +23,6 @@
 #include "global.h"
 #include "logger.h"
 
-#include <QHBoxLayout>
-#include <QLabel>
-#include <QLineEdit>
-#include <QWidget>
-#include <QApplication>
-#include <QStyle>
-
 #include <boost/algorithm/string/join.hpp>
 #include <boost/algorithm/string/replace.hpp>
 
@@ -167,20 +160,6 @@ DBFilterCondition::DBFilterCondition(nlohmann::json& config, DBFilter* parent)
         base_label_text_ = instanceName() + " " + operator_;
     else
         base_label_text_ = variable_name_ + " " + operator_;
-
-    label_ = new QLabel();
-    label_->setText(tr((label_prefix_ + base_label_text_).c_str()));
-
-    edit_ = new QLineEdit(tr(value_.c_str()));
-    edit_->setObjectName("filter_condition_" + QString::fromStdString(instanceName()));
-    edit_->setMaxLength(16*1024*1024);
-    connect(edit_, SIGNAL(textChanged(QString)), this, SLOT(valueChanged()));
-
-    if (!usable_)
-    {
-        label_->setDisabled(true);
-        edit_->setDisabled(true);
-    }
 }
 
 DBFilterCondition::~DBFilterCondition() = default;
@@ -337,36 +316,22 @@ std::string DBFilterCondition::getConditionString(const std::string& dbcontent_n
     return condition;
 }
 
-void DBFilterCondition::valueChanged()
+/**
+ * Value typed by the user: stored if valid, else the last valid value stays and the condition is marked invalid.
+ * Returns whether the value is valid.
+ */
+bool DBFilterCondition::setInputValue(const std::string& value)
 {
-    logdbg;
     traced_assert(usable_);
-    traced_assert(edit_);
 
-    std::string new_value = edit_->text().toStdString();
+    value_invalid_ = checkValueInvalid(value);
 
-    value_invalid_ = checkValueInvalid(new_value);
+    if (!value_invalid_ && value_ != value)
+        value_ = value;
 
-    if (!value_invalid_ && value_ != new_value)
-    {
-        value_ = new_value;
-    }
+    loginf << "value '" << value_ << "' invalid " << value_invalid_;
 
-    loginf << "value '" << value_ << "' invalid "
-           << value_invalid_;
-
-    updateValueStyle();
-}
-
-void DBFilterCondition::updateValueStyle()
-{
-    traced_assert(edit_);
-
-    // the typed value, else the stored one (e.g. from the configuration)
-    std::string reason = value_invalid_ ? value_error_ : invalidReason();
-
-    edit_->setStyleSheet(reason.size() ? LINE_EDIT_INVALID_STYLE : "");
-    edit_->setToolTip(QString::fromStdString(reason));
+    return !value_invalid_;
 }
 
 std::string DBFilterCondition::getVariableName() const
@@ -421,6 +386,9 @@ bool DBFilterCondition::variableResolvable(
 }
 
 
+/**
+ * Updates the label text and reports label and value to the widget.
+ */
 void DBFilterCondition::update()
 {
     if (display_instance_name_)
@@ -428,21 +396,25 @@ void DBFilterCondition::update()
     else
         base_label_text_ = variable_name_ + " " + operator_;
 
-    label_->setText(tr((label_prefix_ + base_label_text_).c_str()));
-    edit_->setText(tr(value_.c_str()));
+    emit changedSignal();
 }
 
 void DBFilterCondition::setLabelPrefix(const std::string& prefix)
 {
     label_prefix_ = prefix;
-    label_->setText(tr((label_prefix_ + base_label_text_).c_str()));
+
+    emit changedSignal();
 }
 
+/**
+ * Sets the value from the data side (view point, filter code), also an invalid one, which is marked.
+ */
 void DBFilterCondition::setValue(const std::string& value)
 {
     logdbg << "len " << value.size();
 
-    value_ = value;
+    value_         = value;
+    value_invalid_ = checkValueInvalid(value_);
 
     update();
 }

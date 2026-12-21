@@ -17,23 +17,58 @@
 
 #pragma once
 
+#include "compass_view_export.h"
 #include "configurable.h"
+#include "result.h"
+
+#include <QObject>
 
 class ViewManager;
-class ViewPointsReportGeneratorDialog;
+class ViewDeckManager;
 
-class ViewPointsReportGenerator : public Configurable
+/**
+ * Writes the view points into a LaTeX report, optionally run through pdflatex.
+ * - keeps the progress of a run as data, announced by the run signals
+ * - holds no dialog: the UI shows ViewPointsReportGeneratorDialog (form mode from the view points
+ *   widget, display-only for command runs)
+ */
+class COMPASS_VIEW_API ViewPointsReportGenerator : public QObject, public Configurable
 {
+    Q_OBJECT
+
+signals:
+    void runStartedSignal(bool interactive); // interactive: started by the UI, which shows its own dialog
+    void runProgressChangedSignal();         // the progress getters changed
+    void runDoneSignal();
+
 public:
+    /**
+     * Outcome of a run without error.
+     */
+    struct RunResult
+    {
+        bool        canceled        = false;
+        bool        pdf_created     = false;
+        std::string pdf_path;                // created pdf, empty if the report file does not end with .tex
+        std::string pdflatex_output;         // pdflatex messages, empty if none
+        bool        pdflatex_failed = false; // the pdflatex output is a fatal error, no pdf
+    };
+
     // ViewPointsReportGenerator(const std::string& class_name, const std::string& instance_name,
     //                           ViewManager& view_manager);
-    ViewPointsReportGenerator(nlohmann::json& config, ViewManager* parent);
+    ViewPointsReportGenerator(nlohmann::json& config, ViewManager* parent, ViewDeckManager& deck_manager);
 
-    ViewPointsReportGeneratorDialog& dialog();
     ViewManager& viewManager() { return view_manager_; }
 
-    void run ();
+    ResultT<RunResult> run (bool interactive); // fails on an error while writing
     void cancel ();
+
+    // progress of the running (or last) run
+    unsigned int progressValue() const { return progress_value_; }
+    unsigned int progressMax() const { return progress_max_; }
+    const std::string& status() const { return status_; }
+    const std::string& elapsedTime() const { return elapsed_time_; }
+    const std::string& remainingTime() const { return remaining_time_; }
 
     std::string reportPath() const;
     void reportPath(const std::string& path);
@@ -44,8 +79,6 @@ public:
     void reportPathAndFilename(const std::string& str);
 
     bool isRunning() const;
-
-    void showDone(bool show_done);
 
     std::string author() const;
     void author(const std::string& author);
@@ -77,9 +110,13 @@ public:
     void waitOnMapLoading(bool value);
 
 protected:
-    ViewManager& view_manager_;
+    void progressChanged(unsigned int value,
+                         unsigned int max,
+                         const std::string& status,
+                         const std::string& remaining_time);
 
-    std::unique_ptr<ViewPointsReportGeneratorDialog> dialog_;
+    ViewManager&     view_manager_;
+    ViewDeckManager& deck_manager_; // the views written into the report
 
     std::string report_path_;
     std::string report_filename_; // without path
@@ -101,7 +138,12 @@ protected:
 
     bool running_ {false};
     bool cancel_ {false};
-    bool show_done_ {true};
 
     bool pdf_created_ {false};
+
+    unsigned int progress_value_ {0}; // written view points (range 0..progress_max_)
+    unsigned int progress_max_   {0};
+    std::string  status_;
+    std::string  elapsed_time_;
+    std::string  remaining_time_;
 };

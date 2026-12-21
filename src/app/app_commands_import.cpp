@@ -15,9 +15,8 @@
  * along with COMPASS. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "mainwindow_commands_import.h"
-#include "mainwindow.h"
-#include "mainwindow_commands.h"
+#include "app_commands_import.h"
+#include "app_commands.h"
 #include "compassroot.h"
 #include "compass.h"
 #include "taskmanager.h"
@@ -38,7 +37,7 @@
 using namespace std;
 using namespace Utils;
 
-namespace main_window
+namespace app_commands
 {
 
 // import vp
@@ -1035,15 +1034,24 @@ bool RTCommandImportASTERIXNetworkStart::run_impl()
 
     if (use_db_in_mem)
     {
-        MainWindow* main_window = dynamic_cast<MainWindow*> (rtcommand::mainWindow());
-        traced_assert(main_window);
-
         //close current db
         if (db_opened)
-            main_window->closeDBSlot();
+        {
+            auto result = root_.compass().closeDB();
+            if (!result.ok())
+            {
+                setResultMessage("Could not close the database: " + result.error());
+                return false;
+            }
+        }
 
         //create in-memory db for live mode
-        main_window->createInMemoryDB(current_db_filename);
+        auto result = root_.compass().createInMemDBFile(current_db_filename);
+        if (!result.ok())
+        {
+            setResultMessage("Could not create in-memory database: " + result.error());
+            return false;
+        }
     }
 
     ASTERIXImportTask& import_task = root_.taskManager().asterixImporterTask();
@@ -1235,16 +1243,19 @@ bool RTCommandImportASTERIXNetworkStop::run_impl()
 
     import_task.allowUserInteractions(false);
 
-    MainWindow* main_window = dynamic_cast<MainWindow*> (rtcommand::mainWindow());
-    traced_assert(main_window);
-
-    main_window->liveStopSlot();
+    auto result = root_.compass().liveStop();
 
     // the import finishes asynchronously after the stop, return only when it is done, so a
     // following start does not find it still running
     if (!import_task.waitForFinished())
     {
         setResultMessage("ASTERIX import did not finish after stop");
+        return false;
+    }
+
+    if (!result.ok())
+    {
+        setResultMessage("Live stop failed: " + result.error());
         return false;
     }
 
@@ -1264,8 +1275,8 @@ RTCommandImportASTERIXNetworkPause::RTCommandImportASTERIXNetworkPause(CompassRo
     : rtcommand::RTCommand()
     , root_(root)
 {
-    // the pause loads the paused display from the database, done when the main window reports it
-    condition.setSignal("mainwindow.dataLoaded", -1);
+    // the pause loads the paused display from the database
+    condition.setSignal("compass.viewmanager.loadingDoneSignal()", -1);
 }
 
 bool RTCommandImportASTERIXNetworkPause::run_impl()
@@ -1290,10 +1301,7 @@ bool RTCommandImportASTERIXNetworkPause::run_impl()
         return false;
     }
 
-    MainWindow* main_window = dynamic_cast<MainWindow*> (rtcommand::mainWindow());
-    traced_assert(main_window);
-
-    main_window->livePauseResumeSlot(); // toggles Running to Paused
+    root_.compass().appState().appMode(AppMode::LivePaused);
 
     return true;
 }
@@ -1329,10 +1337,7 @@ bool RTCommandImportASTERIXNetworkResume::run_impl()
         return false;
     }
 
-    MainWindow* main_window = dynamic_cast<MainWindow*> (rtcommand::mainWindow());
-    traced_assert(main_window);
-
-    main_window->livePauseResumeSlot(); // toggles Paused to Running
+    root_.compass().appState().appMode(AppMode::LiveRunning);
 
     return true;
 }

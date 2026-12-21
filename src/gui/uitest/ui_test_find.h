@@ -18,19 +18,27 @@
 #pragma once
 
 #include "rtcommand_defs.h"
+#include "rtcommand_object_find.h"
 
 #include <QWidget>
 #include <QWindow>
 #include <QString>
 
+class QMainWindow;
+class QDialog;
+
 namespace ui_test
 {
 
-std::string objectName(const QString& obj_name);
-void logObjectError(const QString& prefix, const QString& obj_name, rtcommand::FindObjectErrCode code);
-std::pair<rtcommand::FindObjectErrCode, QObject*> findObjectNoPath(QObject* parent, const QString& obj_name = "");
-std::pair<rtcommand::FindObjectErrCode, QObject*> findObject(QObject* parent, const QString& obj_name = "");
-std::pair<QObject*, int> findSignal(QObject* parent, const QString& signal_name);
+// the QtCore object lookup of the runtime commands
+using rtcommand::objectName;
+using rtcommand::logObjectError;
+using rtcommand::findObjectNoPath;
+using rtcommand::findObject;
+using rtcommand::findSignal;
+
+QMainWindow* mainWindow();   // the application's main window, nullptr if none
+QDialog*     activeDialog(); // the active modal dialog, nullptr if none
 
 /**
  */

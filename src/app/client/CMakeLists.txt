@@ -8,19 +8,15 @@ target_sources(compass_app
         "${CMAKE_CURRENT_LIST_DIR}/client.h"
         "${CMAKE_CURRENT_LIST_DIR}/crashbreadcrumbs.h"
         "${CMAKE_CURRENT_LIST_DIR}/mainwindow.h"
-        "${CMAKE_CURRENT_LIST_DIR}/mainwindow_commands.h"
-        "${CMAKE_CURRENT_LIST_DIR}/mainwindow_commands_file.h"
-        "${CMAKE_CURRENT_LIST_DIR}/mainwindow_commands_import.h"
         "${CMAKE_CURRENT_LIST_DIR}/toolbox.h"
         "${CMAKE_CURRENT_LIST_DIR}/decklayout.h"
+        "${CMAKE_CURRENT_LIST_DIR}/widgetobjectresolver.h"
     PRIVATE
         "${CMAKE_CURRENT_LIST_DIR}/client.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/crashbreadcrumbs.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/mainwindow.cpp"
-        "${CMAKE_CURRENT_LIST_DIR}/mainwindow_commands.cpp"
-        "${CMAKE_CURRENT_LIST_DIR}/mainwindow_commands_file.cpp"
-        "${CMAKE_CURRENT_LIST_DIR}/mainwindow_commands_import.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/toolbox.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/widgetobjectresolver.cpp"
 )
 
 add_executable ( compass_client

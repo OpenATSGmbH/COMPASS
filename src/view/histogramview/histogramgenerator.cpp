@@ -160,7 +160,7 @@ void HistogramGenerator::update()
 /**
  * Selects the given sub range of bins in the data.
  */
-bool HistogramGenerator::select(unsigned int bin0, unsigned int bin1)
+bool HistogramGenerator::select(unsigned int bin0, unsigned int bin1, bool add_to_selection)
 {
     loginf;
 
@@ -176,13 +176,13 @@ bool HistogramGenerator::select(unsigned int bin0, unsigned int bin1)
     unsigned int max_index = std::max(bin0, bin1);
 
     //selection is implemented in derived classes
-    return select_impl(min_index, max_index);
+    return select_impl(min_index, max_index, add_to_selection);
 }
 
 /**
  * Selection stub.
  */
-bool HistogramGenerator::select_impl(unsigned int bin0, unsigned int bin1)
+bool HistogramGenerator::select_impl(unsigned int bin0, unsigned int bin1, bool add_to_selection)
 {
     throw std::runtime_error("HistogramGenerator::select_impl: not implemented yet");
     return false;

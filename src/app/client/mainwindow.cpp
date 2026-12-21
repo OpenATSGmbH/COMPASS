@@ -16,11 +16,14 @@
  */
 
 #include "mainwindow.h"
-#include "mainwindow_commands.h"
+#include "app_commands.h"
 #include "client.h"
 #include "compassroot.h"
 #include "compass.h"
+#include "appui.h"
 #include "configurationmanager.h"
+#include "db_context_conflict_dialog.h"
+#include "db_context_merge_dialog.h"
 #include "db_context_copy_dialog.h"
 #include "db_context_create_dialog.h"
 #include "db_context_delete_dialog.h"
@@ -37,13 +40,28 @@
 #include "filtermanagerwidget.h"
 #include "global.h"
 #include "logger.h"
+#include "msghandler.h"
 #include "taskmanager.h"
 #include "viewmanager.h"
+#include "viewdeckmanager.h"
+#include "loadprogressdisplay.h"
+#include "viewpointsreportgenerator.h"
+#include "viewpointsreportgeneratordialog.h"
+#include "report/reportexportdialog.h"
+#include "taskresult.h"
+#include "dialogs.h"
 #include "viewpointsimporttask.h"
 #include "viewpointsimporttaskdialog.h"
+#include "dbinterface.h"
 #include "gpstrailimporttask.h"
 #include "gpstrailimporttaskdialog.h"
 #include "evaluationmanager.h"
+#include "evaluationdialog.h"
+#include "evaluationuiprovider.h"
+#include "evaluationresultmenus.h"
+#include "widgetobjectresolver.h"
+#include "report/reportwidget.h"
+#include "taskdefs.h"
 #include "compass.h"
 #include "db_context_manager.h"
 #include "ui_test_common.h"
@@ -67,7 +85,11 @@
 #include "createartasassociationstaskdialog.h"
 #include "reconstructortask.h"
 #include "reconstructortaskdialog.h"
+#include "reconstructorprogressdialog.h"
+#include "asteriximportprogressdialog.h"
+#include "createartasassociationsstatusdialog.h"
 #include "analyzedatasourcetask.h"
+#include "analyzedatasourcedialog.h"
 #include "async.h"
 #include "system.h"
 #include "stringconv.h"
@@ -97,6 +119,8 @@
 #include <QTimer>
 #include <QShortcut>
 
+#include <sstream>
+
 using namespace Utils;
 using namespace std;
 
@@ -117,19 +141,26 @@ MainWindow::MainWindow(CompassRoot& root)
     QIcon ats_icon(Files::IconProvider::getIcon("ats.png"));
     setWindowIcon(ats_icon);  // for the glory of the empire
 
+    // evaluation dialogs of the target list and the report's "Target Usage" menus
+    eval_ui_provider_.reset(new EvaluationUIProvider(root_.evaluationManager()));
+
     //create ui
     createUI();
 
+    // widget roots of the runtime command object paths (mainwindow, dialog, popup, last_view, ...)
+    ui_object_resolver_.reset(new WidgetObjectResolver(*view_deck_manager_));
+    compass_.setUIObjectResolver(ui_object_resolver_.get());
+
+    installContextConflictHandling();
+    installTaskDecisionHandling();
+    installCriticalErrorHandling();
+
     auto& cmd_registry = rtcommand::RTCommandRegistry::instance();
 
-    //init ui related commands
+    //init ui related commands (the other commands are registered by the composition root)
     ui_test::initUITestCommands(cmd_registry);
 
-    //init extra commands
-    if (root_.appHooks().register_commands)
-        root_.appHooks().register_commands(cmd_registry, root_);
-
-    main_window::init_commands(cmd_registry, root_);
+    cmd_registry.registerCommand<app_commands::RTCommandExportViewPointsReport>(root_); // needs the views
 }
 
 void MainWindow::init()
@@ -158,6 +189,150 @@ MainWindow::~MainWindow()
             // remember: this not called! insert deletes into closeEvent function
 }
 
+/**
+ * Installs the dialogs deciding DB context conflicts (on DB open) and merges in the DB context manager.
+ * Notice: the dialogs are shown without the wait cursor of a running operation (e.g. DB open).
+ */
+void MainWindow::installContextConflictHandling()
+{
+    auto resolveContextConflict = [ ] (const context::DBContextDiff& diff,
+                                       const context::ContextConflictInfo& info)
+    {
+        const bool busy = QApplication::overrideCursor() != nullptr;
+        if (busy)
+            QApplication::restoreOverrideCursor();
+
+        context::DBContextConflictDialog dlg(info.context_name, diff,
+                                             info.config_modified, info.db_modified,
+                                             info.db_has_sensor_data,
+                                             QApplication::activeWindow());
+        dlg.exec();
+
+        if (busy)
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+
+        return dlg.resolution();
+    };
+
+    auto editContextMerge = [ ] (const context::DBContext& config_context,
+                                 const context::DBContext& db_context,
+                                 const context::DBContextDiff& diff,
+                                 const std::set<unsigned int>& ds_ids_with_data,
+                                 const context::ContextMergeSettings& settings) -> std::optional<context::DBContext>
+    {
+        const bool busy = QApplication::overrideCursor() != nullptr;
+        if (busy)
+            QApplication::restoreOverrideCursor();
+
+        context::DBContextMergeDialog dlg(config_context, db_context, diff,
+                                          ds_ids_with_data,
+                                          settings.cancellable,
+                                          QString::fromStdString(settings.cancel_tooltip),
+                                          QString::fromStdString(settings.config_label),
+                                          QString::fromStdString(settings.db_label),
+                                          settings.default_to_db,
+                                          QApplication::activeWindow());
+        const bool accepted = dlg.exec() == QDialog::Accepted;
+
+        if (busy)
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+
+        if (!accepted)
+            return {};
+
+        return dlg.mergedContext();
+    };
+
+    compass_.dbContextManager().setConflictResolver(resolveContextConflict);
+    compass_.dbContextManager().setMergeEditor(editContextMerge);
+}
+
+/**
+ * Installs the questions the tasks ask the user during runs with user interaction.
+ */
+void MainWindow::installTaskDecisionHandling()
+{
+    auto askInsertDespiteErrors = [ ] (unsigned int transformation_errors,
+                                       size_t num_projected)
+    {
+        std::string question =
+                "There were " + std::to_string(transformation_errors) +
+                " skipped coordinates with transformation errors, " +
+                std::to_string(num_projected) +
+                " coordinates were projected correctly. Do you want to insert the data?";
+
+        return QuestionDialog::ask(nullptr, "Insert Data", question.c_str());
+    };
+
+    auto askSaveMalformedAssociations = [ ] (const std::string& question)
+    {
+        return QuestionDialog::ask(nullptr, "Malformed Associations", QString::fromStdString(question));
+    };
+
+    root_.taskManager().radarPlotPositionCalculatorTask().setInsertDecision(askInsertDespiteErrors);
+    root_.taskManager().createArtasAssociationsTask().setSaveDecision(askSaveMalformedAssociations);
+}
+
+/**
+ * Installs the message box showing critical errors (slogcrit / ulogcrit), called by the message handler
+ * on the main thread. Notice: code moved from the former MessageHandler::showAbortMessage().
+ */
+void MainWindow::installCriticalErrorHandling()
+{
+    auto showCriticalError = [ ] (const msghandler::Message& msg)
+    {
+        try
+        {
+            // no gui application no ui
+            if (!QApplication::instance() || QApplication::closingDown())
+                return;
+
+            bool is_shutdown = msg.severity == msghandler::Severity::Abort;
+
+            auto parent = QApplication::activeWindow();
+
+            std::string component = (msg.component.empty() ? "Unknown" : msg.component);
+
+            std::stringstream ss;
+            ss << "<html><body><table>";
+            ss << "<tr><td><b>Error:      </b></td><td>" << msg.content  << "</td></tr>";
+            ss << "<tr><td><b>Code:       </b></td><td>" << msg.err_code << "</td></tr>";
+            ss << "<tr><td><b>Component:  </b></td><td>" << component    << "</td></tr>";
+            ss << "<tr><td><b>File:       </b></td><td>" << msg.file     << "</td></tr>";
+            ss << "<tr><td><b>Line:       </b></td><td>" << msg.line     << "</td></tr>";
+            ss << "</table></body></html>";
+
+            QString info = QString::fromStdString(ss.str());
+            QString txt;
+
+            if (is_shutdown)
+            {
+                txt = "The application has encountered a critical error and will shut down.";
+            }
+            else
+            {
+                txt = "The application has encountered a critical error";
+            }
+
+            QMessageBox msg_box(parent);
+            msg_box.setIcon(QMessageBox::Critical);
+            msg_box.setTextFormat(Qt::TextFormat::RichText);
+            msg_box.setWindowTitle("Critical Error");
+            msg_box.setText(txt);
+            msg_box.setInformativeText(info);
+            msg_box.setStandardButtons(QMessageBox::Button::Ok);
+            msg_box.setDefaultButton(QMessageBox::Button::Ok);
+
+            msg_box.exec();
+        }
+        catch(...)
+        {
+        }
+    };
+
+    msghandler::MessageHandler::setCriticalErrorHandler(showCriticalError);
+}
+
 void MainWindow::createUI()
 {
     main_widget_ = new QWidget();
@@ -175,14 +350,18 @@ void MainWindow::createUI()
 
     view_deck_ = new ViewDeck();
 
-    //init some components before using their widgets
-    root_.evaluationManager().init();
-
     //plugins add their UI parts (e.g. views) before the view containers are created
     for (auto plugin : root_.appHooks().plugins)
         plugin->initUI(root_);
 
-    root_.viewManager().init(view_deck_);
+    // the data part of the managers is initialized by the composition root (CompassRoot::init()),
+    // the views are reached through the installed deck manager: installing creates the stored views
+    view_deck_manager_.reset(new ViewDeckManager(root_.viewManager(), view_deck_));
+    root_.setViewDeckManager(*view_deck_manager_);
+
+    view_deck_manager_->updateFeatures();
+    connect(&compass_.licenseManager(), &LicenseManager::changed,
+            view_deck_manager_.get(), &ViewDeckManager::updateFeatures);
 
     // initialize toolbox
     tool_box_ = new ToolBox(this);
@@ -192,12 +371,29 @@ void MainWindow::createUI()
     auto ds_tool      = new DataSourcesToolWidget(compass_.dbContextManager(), compass_.dbContentManager());
     auto sstatus_tool = new DataSourcesStatusToolWidget(compass_.dbContextManager(), root_.sensorStatusTracker());
 
+    ViewPointsWidget* vp_tool = nullptr;
+    {
+        BusyScope busy(compass_.appState());
+
+        vp_tool = new ViewPointsWidget(root_.viewManager(), *view_deck_manager_);
+    }
+
+    connect(vp_tool, &ViewPointsWidget::importRequestedSignal, this, &MainWindow::importViewPointsSlot);
+
+    task_results_widget_ = new TaskResultsWidget(root_.taskManager());
+
+    // evaluation entries of the report table menus
+    eval_result_menus_.reset(new EvaluationResultMenus(root_.evaluationManager(), *eval_ui_provider_));
+    task_results_widget_->reportWidget().setMenuProvider(task::TaskResultType::Evaluation, eval_result_menus_.get());
+
     tool_ds_      = tool_box_->addTool(ds_tool); // 0
-    tool_filters_ = tool_box_->addTool(root_.filterManager().widget()); // 1
-    tool_targets_ = tool_box_->addTool(compass_.dbContentManager().targetListWidget()); // 2
+    tool_filters_ = tool_box_->addTool(new FilterManagerWidget(root_.filterManager())); // 1
+    tool_targets_ = tool_box_->addTool(new dbContent::TargetListWidget(*compass_.dbContentManager().targetModel(),
+                                                                       compass_.dbContentManager(),
+                                                                       *eval_ui_provider_)); // 2
     tool_sstatus_ = tool_box_->addTool(sstatus_tool); // 3
-    tool_reports_ = tool_box_->addTool(root_.taskManager().widget()); // 4
-    tool_vp_      = tool_box_->addTool(root_.viewManager().viewPointsWidget()); // 5
+    tool_reports_ = tool_box_->addTool(task_results_widget_); // 4
+    tool_vp_      = tool_box_->addTool(vp_tool); // 5
     tool_log_     = tool_box_->addTool(new LogWidget(compass_.logStore())); // 6
 
     //@TODO: !handle filter check box!
@@ -283,6 +479,44 @@ void MainWindow::createUI()
     // connect signal slots
     connect (&compass_, &COMPASS::appModeSwitchSignal,
             this, &MainWindow::appModeSwitchSlot);
+
+    // database changes, also by commands
+    connect(&compass_, &COMPASS::databaseOpenedSignal, this, &MainWindow::updateBottomWidget);
+    connect(&compass_, &COMPASS::databaseOpenedSignal, this, &MainWindow::updateMenus);
+    connect(&compass_, &COMPASS::databaseClosedSignal, this, &MainWindow::updateBottomWidget);
+    connect(&compass_, &COMPASS::databaseClosedSignal, this, &MainWindow::updateMenus);
+    connect(&compass_, &COMPASS::dbFileListChangedSignal, this, &MainWindow::updateMenus);
+
+    // progress dialogs of the view loads
+    new LoadProgressDisplay(root_.viewManager().loadController(), this);
+
+    // progress of view points reports and report exports run by commands
+    connect(&view_deck_manager_->viewPointsGenerator(), &ViewPointsReportGenerator::runStartedSignal,
+            this, &MainWindow::viewPointsReportStartedSlot);
+    connect(&root_.taskManager(), &TaskManager::reportExportStartedSignal,
+            this, &MainWindow::reportExportStartedSlot);
+
+    // outcome boxes of tasks run with user interaction
+    connect(&root_.taskManager().asterixImporterTask(), &ASTERIXImportTask::doneSignal,
+            this, &MainWindow::asterixImportDoneSlot);
+    connect(&root_.taskManager().gpsTrailImportTask(), &GPSTrailImportTask::doneSignal,
+            this, &MainWindow::gpsTrailImportDoneSlot);
+    connect(&root_.taskManager().radarPlotPositionCalculatorTask(), &RadarPlotPositionCalculatorTask::doneSignal,
+            this, &MainWindow::radarPlotPositionsDoneSlot);
+
+    // requests of tasks and tools
+    for (auto analyze_task : { &root_.taskManager().analyzeMLATDataSourceTask(),
+                               &root_.taskManager().analyzeADSBDataSourceTask(),
+                               &root_.taskManager().analyzeSMRDataSourceTask() })
+        connect(analyze_task, &AnalyzeDataSourceTask::resultWrittenSignal, this, &MainWindow::showResult);
+
+    // progress dialogs of tasks
+    connect(&root_.taskManager().asterixImporterTask(), &ASTERIXImportTask::fileProgressStartedSignal,
+            this, &MainWindow::asterixFileProgressStartedSlot);
+    connect(&root_.taskManager().createArtasAssociationsTask(), &CreateARTASAssociationsTask::statusStartedSignal,
+            this, &MainWindow::artasStatusStartedSlot);
+    connect(&root_.taskManager().reconstructReferencesTask(), &ReconstructorTask::progressStartedSignal,
+            this, &MainWindow::reconstructionProgressStartedSlot);
 
     connect(&root_.viewManager(), &ViewManager::loadingStartedSignal,
             this, &MainWindow::loadingStartedSlot);
@@ -756,50 +990,50 @@ void MainWindow::updateBottomWidget()
 void MainWindow::disableConfigurationSaving()
 {
     logdbg;
-    save_configuration_ = false;
+
+    root_.disableConfigurationSaving();
 
     traced_assert(quit_wo_cfg_sav_action_);
-    quit_wo_cfg_sav_action_->setEnabled(save_configuration_);
+    quit_wo_cfg_sav_action_->setEnabled(false);
 }
 
-void MainWindow::openExistingDB(const std::string& filename)
+Result MainWindow::openExistingDB(const std::string& filename)
 {
     loginf << "filename '" << filename << "'";
 
-    compass_.openDBFile(filename);
+    auto result = compass_.openDBFile(filename);
+
+    showDBError(result);
 
     updateBottomWidget();
     updateMenus();
+
+    return result;
 }
 
-void MainWindow::createDB(const std::string& filename)
+Result MainWindow::createDB(const std::string& filename)
 {
     loginf << "filename '" << filename << "'";
 
-    compass_.createNewDBFile(filename);
+    auto result = compass_.createNewDBFile(filename);
+
+    showDBError(result);
 
     updateBottomWidget();
     updateMenus();
+
+    return result;
 }
 
-void MainWindow::createInMemoryDB(const std::string& future_filename)
+/**
+ * Shows a failed DB action, not in command runs (their result carries the error).
+ */
+void MainWindow::showDBError(const Result& result)
 {
-    loginf << "future filename '" << future_filename << "'";
+    if (result.ok() || !compass_.appState().allowUserInteractions())
+        return;
 
-    compass_.createInMemDBFile(future_filename);
-
-    updateBottomWidget();
-    updateMenus();
-}
-
-void MainWindow::createDBFromMemory()
-{
-    loginf;
-
-    compass_.createNewDBFileFromMemory();
-
-    updateBottomWidget();
-    updateMenus();
+    QMessageBox::critical(QApplication::activeWindow(), "Error", QString::fromStdString(result.error()));
 }
 
 void MainWindow::newDBSlot()
@@ -846,9 +1080,7 @@ void MainWindow::exportDBSlot()
                           this, "Export Database File", compass_.appState().lastUsedPath().c_str()).toStdString();
 
     if (filename.size() > 0)
-    {
-        compass_.exportDBFile(filename);
-    }
+        showDBError(compass_.exportDBFile(filename));
 }
 
 void MainWindow::clearExistingDBsSlot()
@@ -865,7 +1097,7 @@ void MainWindow::closeDBSlot()
 {
     loginf;
 
-    compass_.closeDB();
+    showDBError(compass_.closeDB());
 
     updateBottomWidget();
     updateMenus();
@@ -884,7 +1116,7 @@ void MainWindow::quitWOConfigSlot()
 {
     loginf;
 
-    save_configuration_ = false;
+    root_.disableConfigurationSaving();
 
     shutdown();
 
@@ -926,7 +1158,7 @@ void MainWindow::importAsterixRecordingSlot()
 
         updateMenus();
 
-        task.runDialog(this);
+        runASTERIXImportDialog();
     }
 }
 
@@ -947,7 +1179,7 @@ void MainWindow::importRecentAsterixRecordingSlot()
 
     updateMenus();
 
-    task.runDialog(this);
+    runASTERIXImportDialog();
 }
 
 void MainWindow::importAsterixFromPCAPSlot()
@@ -993,7 +1225,7 @@ void MainWindow::importAsterixFromPCAPSlot()
 
         updateMenus();
 
-        task.runDialog(this);
+        runASTERIXImportDialog();
     }
 }
 
@@ -1013,7 +1245,7 @@ void MainWindow::importAsterixFromJSONSlot()
 
     updateMenus();
 
-    task.runDialog(this);
+    runASTERIXImportDialog();
 }
 
 void MainWindow::importAsterixFromNetworkSlot()
@@ -1028,7 +1260,7 @@ void MainWindow::importAsterixFromNetworkSlot()
 
     task.source().setSourceType(ASTERIXImportSource::SourceType::NetASTERIX);
 
-    task.runDialog(this);
+    runASTERIXImportDialog();
 }
 
 void MainWindow::importGPSTrailSlot()
@@ -1039,13 +1271,43 @@ void MainWindow::importGPSTrailSlot()
 
     if (filename.size() > 0)
     {
-        root_.taskManager().gpsTrailImportTask().importFilename(filename);
+        auto& task = root_.taskManager().gpsTrailImportTask();
+
+        task.importFilename(filename);
         compass_.appState().lastUsedPath(Files::getDirectoryFromPath(filename));
 
         updateMenus();
 
-        root_.taskManager().gpsTrailImportTask().dialog()->show();
+        // non-modal, one at a time: the dialog edits the settings, the import runs on its request
+        if (!gps_trail_import_dialog_)
+        {
+            gps_trail_import_dialog_ = new GPSTrailImportTaskDialog(task);
+            gps_trail_import_dialog_->setAttribute(Qt::WA_DeleteOnClose, true);
+
+            connect(gps_trail_import_dialog_, &GPSTrailImportTaskDialog::importSignal,
+                    this, &MainWindow::gpsTrailImportRequestedSlot);
+            connect(gps_trail_import_dialog_, &GPSTrailImportTaskDialog::cancelSignal,
+                    gps_trail_import_dialog_, &QDialog::close);
+        }
+
+        gps_trail_import_dialog_->show();
     }
+}
+
+/**
+ * Closes the GPS trail import dialog, then runs the import.
+ */
+void MainWindow::gpsTrailImportRequestedSlot()
+{
+    auto& task = root_.taskManager().gpsTrailImportTask();
+
+    traced_assert(task.canRun());
+
+    if (gps_trail_import_dialog_)
+        gps_trail_import_dialog_->close();
+
+    task.allowUserInteractions(true);
+    task.run();
 }
 
 // void MainWindow::importGPSCSVSlot()
@@ -1072,12 +1334,40 @@ void MainWindow::importViewPointsSlot()
 
     if (filename.size() > 0)
     {
-        root_.taskManager().viewPointsImportTask().importFilename(filename);
+        auto& task = root_.taskManager().viewPointsImportTask();
+
+        task.importFilename(filename);
         compass_.appState().lastUsedPath(Files::getDirectoryFromPath(filename));
 
         updateMenus();
 
-        root_.taskManager().viewPointsImportTask().showDialog();
+        // first the dialog, then the run
+        ViewPointsImportTaskDialog dialog(task, QApplication::activeWindow());
+
+        if (dialog.exec() == QDialog::Rejected)
+            return;
+
+        traced_assert(task.canRun());
+
+        task.allowUserInteractions(true);
+
+        // the import replaces existing view points: ask first
+        DBInterface& db_interface = compass_.dbInterface();
+
+        if (db_interface.existsViewPointsTable() && db_interface.viewPoints().size() && task.allowUserInteractions())
+        {
+            if (!QuestionDialog::ask(nullptr, "Clear Existing View Points",
+                    "There are already view points defined in the database.\n\n"
+                    "Do you agree to delete all view points?"))
+            {
+                loginf << "aborted";
+                return;
+            }
+
+            loginf << "deleting all view points";
+        }
+
+        task.run();
     }
 }
 
@@ -1085,49 +1375,135 @@ void MainWindow::calculateRadarPlotPositionsSlot()
 {
     loginf;
 
-    root_.taskManager().radarPlotPositionCalculatorTask().showDialog();
+    auto& task = root_.taskManager().radarPlotPositionCalculatorTask();
+
+    // first the dialog, then the run
+    RadarPlotPositionCalculatorTaskDialog dialog(task, QApplication::activeWindow());
+
+    if (dialog.exec() == QDialog::Rejected)
+        return;
+
+    traced_assert(task.canRun());
+
+    task.allowUserInteractions(true);
+    task.run();
 }
 
 void MainWindow::calculateAssociationsARTASSlot()
 {
     loginf;
 
-    root_.taskManager().createArtasAssociationsTask().showDialog();
+    auto& task = root_.taskManager().createArtasAssociationsTask();
+
+    // first the dialog, then the run
+    CreateARTASAssociationsTaskDialog dialog(task, QApplication::activeWindow());
+
+    if (dialog.exec() == QDialog::Rejected)
+        return;
+
+    traced_assert(task.canRun());
+
+    task.allowUserInteractions(true);
+    task.run();
 }
 
 void MainWindow::reconstructReferencesSlot()
 {
     loginf;
 
-    root_.taskManager().reconstructReferencesTask().showDialog();
+    auto& task = root_.taskManager().reconstructReferencesTask();
+
+    // first the dialog, then the run
+    ReconstructorTaskDialog dialog(task, QApplication::activeWindow());
+
+    if (dialog.exec() == QDialog::Rejected)
+        return;
+
+    traced_assert(task.canRun());
+
+    task.allowUserInteractions(true);
+    task.run();
 }
 
 void MainWindow::analyzeMLATDataSourceSlot()
 {
     loginf;
 
-    root_.taskManager().analyzeMLATDataSourceTask().showDialog();
+    runAnalyzeDataSourceDialog(root_.taskManager().analyzeMLATDataSourceTask());
 }
 
 void MainWindow::analyzeADSBDataSourceSlot()
 {
     loginf;
 
-    root_.taskManager().analyzeADSBDataSourceTask().showDialog();
+    runAnalyzeDataSourceDialog(root_.taskManager().analyzeADSBDataSourceTask());
 }
 
 void MainWindow::analyzeSMRDataSourceSlot()
 {
     loginf;
 
-    root_.taskManager().analyzeSMRDataSourceTask().showDialog();
+    runAnalyzeDataSourceDialog(root_.taskManager().analyzeSMRDataSourceTask());
+}
+
+/**
+ * Shows the import dialog of the ASTERIX import task (source set by the caller), then runs the import.
+ */
+void MainWindow::runASTERIXImportDialog()
+{
+    auto& task = root_.taskManager().asterixImporterTask();
+
+    // first the dialog, then the run
+    ASTERIXImportTaskDialog dialog(task, this);
+
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+
+    task.allowUserInteractions(true);
+    task.run();
+}
+
+/**
+ * Shows the dialog of the analysis task, then runs the analysis if the selection allows it.
+ */
+void MainWindow::runAnalyzeDataSourceDialog(AnalyzeDataSourceTask& task)
+{
+    // first the dialog, then the run
+    AnalyzeDataSourceDialog dialog(task, QApplication::activeWindow());
+
+    if (dialog.exec() == QDialog::Rejected)
+        return;
+
+    std::string reason;
+    if (!task.canRunConfiguration(&reason))
+    {
+        QMessageBox::warning(QApplication::activeWindow(), "Analyze Data Source",
+                             QString::fromStdString("The task cannot run with the current selection: "
+                                                    + reason));
+        return;
+    }
+
+    task.allowUserInteractions(true);
+    task.run();
 }
 
 void MainWindow::evaluateSlot()
 {
     loginf;
 
-    root_.evaluationManager().evaluate(true);
+    auto& eval_man = root_.evaluationManager();
+    traced_assert(eval_man.calculator());
+
+    // first the dialog, then the run
+    EvaluationDialog dlg(*eval_man.calculator(), QApplication::activeWindow());
+
+    if (dlg.exec() == QDialog::Rejected)
+        return;
+
+    auto res = eval_man.evaluate(dlg.reportName());
+
+    if (!res.ok())
+        QMessageBox::critical(QApplication::activeWindow(), "Evaluation Failed", QString::fromStdString(res.error()));
 }
 
 void MainWindow::configureDBContentSlot()
@@ -1181,7 +1557,7 @@ void MainWindow::resetViewsMenuSlot()
 
         root_.filterManager().resetToStartupConfiguration();
 
-        root_.viewManager().resetToStartupConfiguration();
+        view_deck_manager_->resetToStartupConfiguration();
 
         // set AppMode
         if (compass_.appState().appMode() == AppMode::LivePaused)
@@ -1353,11 +1729,248 @@ void MainWindow::loadButtonSlot()
     root_.viewManager().reload(/*blocking=*/false, /*measure_performance=*/true);
 }
 
+/**
+ * A view points report run started: shows the progress of runs not started by the UI (commands)
+ * in a display-only dialog, closed when the run is done.
+ */
+void MainWindow::viewPointsReportStartedSlot(bool interactive)
+{
+    if (interactive)
+        return; // started by the view points widget, which shows its own dialog
+
+    auto& generator = view_deck_manager_->viewPointsGenerator();
+
+    auto dialog = new ViewPointsReportGeneratorDialog(generator, Dialogs::statusDialogParent());
+    dialog->setAttribute(Qt::WA_DeleteOnClose, true);
+    // batch export: pure progress display, do not steal os focus from other applications
+    dialog->setAttribute(Qt::WA_ShowWithoutActivating, true);
+    dialog->setRunning(true);
+
+    connect(&generator, &ViewPointsReportGenerator::runDoneSignal, dialog, &QDialog::close);
+
+    dialog->show();
+
+    QCoreApplication::processEvents();
+}
+
+/**
+ * A report export started: shows the progress of exports not started by the UI (commands)
+ * in a display-only dialog, closed when the export is done.
+ */
+void MainWindow::reportExportStartedSlot(const std::string& result_name,
+                                         ResultReport::ReportExportMode mode,
+                                         const std::string& export_dir,
+                                         const std::string& section,
+                                         bool interactive)
+{
+    if (interactive)
+        return; // started by the task results widget, which shows its own dialog
+
+    auto& task_man = root_.taskManager();
+
+    auto result = task_man.result(result_name);
+    traced_assert(result);
+
+    auto dialog = new ResultReport::ReportExportDialog(*result,
+                                                       task_man.reportExport(),
+                                                       mode,
+                                                       true,
+                                                       export_dir,
+                                                       section,
+                                                       Dialogs::statusDialogParent()); // centered over the main window
+    dialog->setAttribute(Qt::WA_DeleteOnClose, true);
+    dialog->setModal(true);
+
+    connect(&task_man, &TaskManager::reportExportDoneSignal, dialog, &QDialog::close);
+
+    dialog->show();
+
+    QCoreApplication::processEvents();
+}
+
+/**
+ * Re-enables the import menu after an ASTERIX import run, then shows its decoding error for a run with user interaction.
+ */
+void MainWindow::asterixImportDoneSlot()
+{
+    updateMenus();
+
+    auto& task = root_.taskManager().asterixImporterTask();
+
+    if (!task.hasError() || !task.allowUserInteractions())
+        return;
+
+    QMessageBox msgBox(QApplication::activeWindow());
+    msgBox.setText(("Decoding error: " + task.error() + "\n\nPlease check the decoder settings.").c_str());
+    msgBox.setIcon(QMessageBox::Warning);
+    msgBox.exec();
+}
+
+/**
+ * Confirms a GPS trail import run with user interaction.
+ */
+void MainWindow::gpsTrailImportDoneSlot()
+{
+    auto& task = root_.taskManager().gpsTrailImportTask();
+
+    if (!task.allowUserInteractions())
+        return;
+
+    QMessageBox msg_box(Dialogs::statusDialogParent()); // centered over the main window
+
+    msg_box.setWindowTitle("Import GPS Trail");
+    msg_box.setText("Import of "+QString::number(task.numImportedFixes())+" GPS fixes done.");
+    msg_box.setStandardButtons(QMessageBox::Ok);
+    // do not steal os focus from other applications when popping up
+    msg_box.setAttribute(Qt::WA_ShowWithoutActivating, true);
+
+    msg_box.exec();
+}
+
+/**
+ * Confirms a radar plot position calculation run with user interaction.
+ */
+void MainWindow::radarPlotPositionsDoneSlot()
+{
+    auto& task = root_.taskManager().radarPlotPositionCalculatorTask();
+
+    if (!task.allowUserInteractions())
+        return;
+
+    QMessageBox msg_box(Dialogs::statusDialogParent());
+    msg_box.setWindowTitle("Calculating Radar Plot Positions");
+    msg_box.setText("Writing of object data done.");
+    msg_box.setStandardButtons(QMessageBox::Ok);
+    // do not steal os focus from other applications when popping up
+    msg_box.setAttribute(Qt::WA_ShowWithoutActivating, true);
+
+    msg_box.exec();
+}
+
+/**
+ * Shows the file progress of an ASTERIX import until the import is done.
+ */
+void MainWindow::asterixFileProgressStartedSlot()
+{
+    auto& task = root_.taskManager().asterixImporterTask();
+
+    auto dialog = new ASTERIXImportProgressDialog(task.source(), Dialogs::statusDialogParent());
+    dialog->setWindowModality(Qt::ApplicationModal);
+    // do not steal os focus from other applications when popping up
+    dialog->setAttribute(Qt::WA_ShowWithoutActivating, true);
+
+    auto updateDialog = [ dialog, &task ] ()
+    {
+        if (task.fileProgressWriting())
+            dialog->setMessage("Writing to Database...");
+        else
+            dialog->updateStatus(task.fileProgressStatus());
+    };
+
+    // hidden at once: deleteLater alone could be delivered only after a following modal dialog
+    auto closeDialog = [ dialog ] ()
+    {
+        dialog->hide();
+        dialog->deleteLater();
+    };
+
+    connect(&task, &ASTERIXImportTask::fileProgressChangedSignal, dialog, updateDialog);
+    connect(&task, &ASTERIXImportTask::fileProgressDoneSignal, dialog, closeDialog);
+    connect(dialog, &ASTERIXImportProgressDialog::abortRequestedSignal, &task, &ASTERIXImportTask::abortFileImport);
+
+    dialog->show();
+}
+
+/**
+ * Shows the status of an ARTAS association run; after a run with user interaction it stays
+ * open until "OK".
+ */
+void MainWindow::artasStatusStartedSlot()
+{
+    auto& task = root_.taskManager().createArtasAssociationsTask();
+
+    // parented to the main window so the dialog is centered over it
+    auto dialog = new CreateARTASAssociationsStatusDialog(task, Dialogs::statusDialogParent());
+    dialog->markStartTime();
+
+    auto updateDialog = [ dialog, &task ] ()
+    {
+        if (task.hasStatusCounts())
+        {
+            const auto& stats = task.resultStats();
+
+            dialog->setAssociationCounts(stats.association_counts_);
+            dialog->setFoundHashes(stats.found_hashes_);
+            dialog->setMissingHashesAtBeginning(stats.missing_hashes_at_beginning_);
+            dialog->setMissingHashes(stats.missing_hashes_);
+            dialog->setDubiousAssociations(stats.dubious_associations_);
+            dialog->setFoundDuplicates(stats.found_hash_duplicates_);
+        }
+
+        dialog->setAssociationStatus(task.associationStatus());
+    };
+
+    auto closeDialog = [ dialog ] ()
+    {
+        dialog->hide();
+        dialog->deleteLater();
+    };
+
+    auto finishDialog = [ dialog, &task, updateDialog, closeDialog ] ()
+    {
+        updateDialog();
+        dialog->setDone();
+
+        // the dialog shows this run only
+        QObject::disconnect(&task, nullptr, dialog, nullptr);
+
+        if (!task.allowUserInteractions())
+            closeDialog();
+    };
+
+    connect(&task, &CreateARTASAssociationsTask::statusChangedSignal, dialog, updateDialog);
+    connect(&task, &CreateARTASAssociationsTask::statusDoneSignal, dialog, finishDialog);
+    connect(dialog, &CreateARTASAssociationsStatusDialog::closeSignal, dialog, closeDialog);
+
+    updateDialog();
+    dialog->show();
+}
+
+/**
+ * Shows the progress of a reconstruction run; after a run with user interaction it stays open
+ * until "OK", otherwise it closes when the task ends the progress.
+ */
+void MainWindow::reconstructionProgressStartedSlot()
+{
+    auto& task = root_.taskManager().reconstructReferencesTask();
+
+    auto dialog = new ReconstructorProgressDialog(task, Dialogs::statusDialogParent());
+
+    auto closeDialog = [ dialog ] ()
+    {
+        dialog->hide();
+        dialog->deleteLater();
+    };
+
+    connect(&task, &ReconstructorTask::progressChangedSignal, dialog, &ReconstructorProgressDialog::updateProgress);
+    connect(&task, &ReconstructorTask::progressEndedSignal, dialog, closeDialog);
+
+    dialog->show();
+}
+
+/**
+ * Notice: also for loads not started by the load button (e.g. commands), so the button cancels them.
+ */
 void MainWindow::loadingStartedSlot()
 {
     loginf;
 
     loading_start_time_ = boost::posix_time::microsec_clock::local_time();
+
+    loading_ = true;
+
+    traced_assert(load_button_);
+    load_button_->setText("Stop");
 }
 
 void MainWindow::loadingDoneSlot()
@@ -1403,11 +2016,7 @@ void MainWindow::liveStopSlot()
 {
     loginf;
 
-    compass_.appState().appMode(AppMode::Offline);
-
-    //transfer memory db to file
-    if (compass_.canCreateDBFileFromMemory())
-        createDBFromMemory();
+    showDBError(compass_.liveStop());
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)
@@ -1422,19 +2031,26 @@ void MainWindow::closeEvent(QCloseEvent* event)
 
 void MainWindow::shutdown()
 {
+    // the shutdown pumps events => a close or quit may arrive while it runs
+    if (shutdown_started_)
+        return;
+
+    shutdown_started_ = true;
+
     QSettings settings("COMPASS", "Client");
     settings.setValue("MainWindow/geometry", saveGeometry());
     //settings.setValue("MainWindow/isMaximized", isMaximized());
     settings.setValue("MainWindow/isFullScreen", isFullScreen());
 
-    root_.viewManager().unsetCurrentViewPoint(); // needed to remove temporary stuff
+    // non-modal dialogs still open use the managers shut down below
+    if (gps_trail_import_dialog_)
+        delete gps_trail_import_dialog_;
 
-    if (save_configuration_)
-        compass_.configManager().saveConfiguration();
-    else
-        loginf << "configuration not saved";
+    // the resolver and the critical error box belong to this window => uninstalled with it
+    compass_.setUIObjectResolver(nullptr);
+    msghandler::MessageHandler::setCriticalErrorHandler(nullptr);
 
-    compass_.shutdown();
+    root_.shutdownApplication();
 
     if (view_deck_)
     {
@@ -1601,13 +2217,40 @@ void MainWindow::createDebugMenu()
     //add debug menu entry
     auto debug_menu = menuBar()->addMenu("Debug");
 
-        //add test lab entries
-    if (root_.appHooks().add_debug_menu_entries)
-        root_.appHooks().add_debug_menu_entries(debug_menu, root_);
+        //entries of the test labs, then of the plugins (e.g. their test labs)
+    DebugMenuEntries entries;
 
-        //add plugin entries (e.g. their test labs)
+    if (root_.appHooks().debug_menu_entries)
+        entries = root_.appHooks().debug_menu_entries(root_);
+
     for (auto plugin : root_.appHooks().plugins)
-        plugin->addDebugMenuEntries(debug_menu);
+    {
+        auto plugin_entries = plugin->debugMenuEntries();
+        entries.insert(entries.end(), plugin_entries.begin(), plugin_entries.end());
+    }
+
+        //build the entries, entries with the same path share their submenus
+    std::map<std::vector<std::string>, QMenu*> submenus;
+
+    for (const auto& entry : entries)
+    {
+        QMenu*                   menu = debug_menu;
+        std::vector<std::string> path;
+
+        for (const auto& submenu_name : entry.menu_path)
+        {
+            path.push_back(submenu_name);
+
+            auto it = submenus.find(path);
+            if (it == submenus.end())
+                it = submenus.emplace(path, menu->addMenu(QString::fromStdString(submenu_name))).first;
+
+            menu = it->second;
+        }
+
+        auto action = menu->addAction(QString::fromStdString(entry.name));
+        connect(action, &QAction::triggered, entry.run);
+    }
 
         //add command shell
     {
@@ -1678,14 +2321,14 @@ void MainWindow::showResult(const std::string& name)
 {
     loginf << "showing result '" << name << "'";
 
-    auto& task_manager = root_.taskManager();
+    traced_assert(task_results_widget_);
 
     //select task results tool
-    std::string tool_name = task_manager.widget()->toolName();
+    std::string tool_name = task_results_widget_->toolName();
     selectTool(tool_name);
 
     //show result of given name
-    task_manager.widget()->setReport(name);
+    task_results_widget_->setReport(name);
 }
 
 void MainWindow::showEvaluationResult()

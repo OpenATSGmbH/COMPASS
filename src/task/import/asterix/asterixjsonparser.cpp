@@ -28,7 +28,7 @@
 #include "files.h"
 #include "traced_assert.h"
 
-#include <QTableView>
+#include <QIcon>
 
 #include <jasterix/jasterix.h>
 #include <jasterix/iteminfo.h>
@@ -62,10 +62,6 @@ ASTERIXJSONParser::ASTERIXJSONParser(nlohmann::json& config, ASTERIXImportTask& 
     item_info_ = task_.jASTERIX()->category(category_)->itemInfo();
 
     createSubConfigurables();
-
-    todo_icon_ = Files::IconProvider::getIcon("todo.png");
-    unknown_icon_ = Files::IconProvider::getIcon("todo_maybe.png");
-    hint_icon_ = Files::IconProvider::getIcon("hint.png");
 
     connect(&task_.manager().dbContentManager(), &DBContentManager::variableRenamedSignal,
             this, &ASTERIXJSONParser::dbContentVariableRenamedSlot);
@@ -961,7 +957,7 @@ QVariant ASTERIXJSONParser::data(const QModelIndex& index, int role) const
             if (col_name == "JSON Key")
             {
                 if (not_existing_json_keys_.count(mapping->jsonKey()))
-                    return hint_icon_;
+                    return Files::IconProvider::getIcon("hint.png");
                 else
                     return QVariant();
             }
@@ -971,7 +967,7 @@ QVariant ASTERIXJSONParser::data(const QModelIndex& index, int role) const
         else if (entry_type == ASTERIXJSONParser::EntryType::UnmappedJSONKey)
         {
             if (col_name == "JSON Key")
-                return todo_icon_;
+                return Files::IconProvider::getIcon("todo.png");
             else
                 return QVariant();
         }
@@ -979,7 +975,7 @@ QVariant ASTERIXJSONParser::data(const QModelIndex& index, int role) const
         {
 
             if (col_name == "DBContent Variable")
-                return todo_icon_;
+                return Files::IconProvider::getIcon("todo.png");
             else
                 return QVariant();
         }

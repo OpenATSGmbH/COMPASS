@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "compass_result_export.h"
 #include "reportdefs.h"
 
 #include "result.h"
@@ -45,9 +46,18 @@ namespace ResultReport
 class ReportExport;
 
 /**
+ * Settings and progress of a report export, created by the UI when needed.
+ * - form mode: "Export" emits exportRequestedSignal, the host runs the export and passes the result to exportDone()
+ * - display-only mode (no_interaction_mode, command runs): form disabled, closed by the host when the export is done
+ * - shows the progress of ReportExport
  */
-class ReportExportDialog : public QDialog
+class COMPASS_RESULT_API ReportExportDialog : public QDialog
 {
+    Q_OBJECT
+
+signals:
+    void exportRequestedSignal(const std::string& dir, const std::string& filename);
+
 public:
     ReportExportDialog(TaskResult& task_result,
                        ReportExport& report_export, 
@@ -59,7 +69,7 @@ public:
                        Qt::WindowFlags f = Qt::WindowFlags());
     virtual ~ReportExportDialog() = default;
 
-    const ResultT<nlohmann::json>& result() const { return export_result_; }
+    void exportDone(const ResultT<nlohmann::json>& result);
 
 protected:
     void createUI();
@@ -80,7 +90,7 @@ protected:
     void setRowVisible(QWidget* w, bool ok);
     void setRowVisible(QLayout* l, bool ok);
 
-    void showEvent(QShowEvent *event) override;
+    void setExporting(bool exporting);
 
     TaskResult&      task_result_;
     ReportExport&    report_export_;
@@ -115,10 +125,6 @@ protected:
     
     QSpinBox*        latex_max_rows_edit_  = nullptr;
     QSpinBox*        latex_max_colw_edit_  = nullptr;
-
-    ResultT<nlohmann::json> export_result_;
-
-    bool export_triggered_ = false;  // see showEvent() - prevents re-triggering export on desktop switch
 };
 
 }

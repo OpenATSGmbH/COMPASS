@@ -40,6 +40,8 @@
 
 class QPainter;
 
+class AppState;
+
 /**
  * Background of the Grid View for longitude / latitude grids:
  * - below the grid: background color, map (osgEarth tiles, see GridBackgroundTileSource)
@@ -90,6 +92,9 @@ public:
     /// the map could not be loaded, until the map is switched off and on or the file changes
     bool mapUnavailable() const { return map_unavailable_; }
 
+    /// app state for the busy display while an export loads the map, none = no busy display
+    void setAppState(const AppState* app_state) { app_state_ = app_state; }
+
 private:
     struct Guard;
 
@@ -105,6 +110,8 @@ private:
     GridBackgroundSettings settings_;
 
     bool available_ = false;
+
+    const AppState* app_state_ = nullptr; // see setAppState()
 
     // map
     std::shared_ptr<GridBackgroundTileSource> tile_source_;

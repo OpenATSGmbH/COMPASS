@@ -17,7 +17,7 @@
 
 #include "catch.hpp"
 #include "reportfigure.h"
-#include "variableview.h"
+#include "viewannotations.h"
 #include "viewpointgenerator.h"
 #include "grid2dlayer.h"
 
@@ -224,7 +224,7 @@ TEST_CASE("report figure selection", "[view][reportfigure]")
         }
 
         std::vector<std::string> view_titles;
-        for (const auto& group : VariableView::scanForAnnotations(j, { "scatterseries" }))
+        for (const auto& group : view_annotations::scanForAnnotations(j, { "scatterseries" }))
             for (const auto& annotation : group.annotations)
                 view_titles.push_back(annotation.metadata.title_);
 
@@ -318,7 +318,7 @@ TEST_CASE("report figure selection", "[view][reportfigure]")
 
         //the views sort the groups by name and keep the found order inside a group
         std::vector<std::string> view_titles;
-        for (const auto& group : VariableView::scanForAnnotations(j, { "histogram" }))
+        for (const auto& group : view_annotations::scanForAnnotations(j, { "histogram" }))
             for (const auto& annotation : group.annotations)
                 view_titles.push_back(annotation.metadata.title_);
 
@@ -555,7 +555,7 @@ TEST_CASE("report figure selection", "[view][reportfigure]")
         CHECK(entries[ 3 ].image_name == "grid_1");
 
         std::vector<std::string> view_titles;
-        for (const auto& group : VariableView::scanForAnnotations(j, { "grid" }))
+        for (const auto& group : view_annotations::scanForAnnotations(j, { "grid" }))
             for (const auto& annotation : group.annotations)
                 view_titles.push_back(annotation.metadata.title_);
 

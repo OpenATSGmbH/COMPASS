@@ -36,8 +36,6 @@
 #include <algorithm>
 #include <fstream>
 
-#include <QFileDialog>
-
 using namespace std;
 using namespace Utils;
 using namespace nlohmann;

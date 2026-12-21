@@ -11,7 +11,9 @@ target_sources(compass_eval
         "${CMAKE_CURRENT_LIST_DIR}/identificationfalseconfigwidget.h"
         "${CMAKE_CURRENT_LIST_DIR}/false.h"
         "${CMAKE_CURRENT_LIST_DIR}/correct_period.h"
+        "${CMAKE_CURRENT_LIST_DIR}/identificationcorrectperiodconfigwidget.h"
         "${CMAKE_CURRENT_LIST_DIR}/change_delay.h"
+        "${CMAKE_CURRENT_LIST_DIR}/identificationchangedelayconfigwidget.h"
         "${CMAKE_CURRENT_LIST_DIR}/change_delay_helpers.h"
     PRIVATE
         "${CMAKE_CURRENT_LIST_DIR}/correctconfig.cpp"
@@ -21,7 +23,9 @@ target_sources(compass_eval
         "${CMAKE_CURRENT_LIST_DIR}/identificationfalseconfigwidget.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/false.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/correct_period.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/identificationcorrectperiodconfigwidget.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/change_delay.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/identificationchangedelayconfigwidget.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/change_delay_helpers.cpp"
 )
 

@@ -30,6 +30,7 @@ target_sources(compass_eval
         "${CMAKE_CURRENT_LIST_DIR}/evaluationtargetfilterdialog.h"
         "${CMAKE_CURRENT_LIST_DIR}/evaluationtargetexcludedtimewindowsdialog.h"
         "${CMAKE_CURRENT_LIST_DIR}/evaluationtargetexcludedrequirementsdialog.h"
+        "${CMAKE_CURRENT_LIST_DIR}/evaluationuiprovider.h"
     PRIVATE
         "${CMAKE_CURRENT_LIST_DIR}/evaluationdefs.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/evaluationsettings.cpp"
@@ -48,6 +49,7 @@ target_sources(compass_eval
         "${CMAKE_CURRENT_LIST_DIR}/evaluationtargetfilterdialog.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/evaluationtargetexcludedtimewindowsdialog.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/evaluationtargetexcludedrequirementsdialog.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/evaluationuiprovider.cpp"
 )
 
 target_include_directories(compass_eval PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
