@@ -153,11 +153,18 @@ void EvaluationDataSourceWidget::updateDataSourcesSlot()
     auto& ctx_man = calculator_.manager().dbContextManager();
 
     map<string, bool> data_sources;
+    string dbcontent_name;
 
     if (title_ == "Reference Data")
-        data_sources = static_cast<const EvaluationCalculator&>(calculator_).dataSourcesRef();
+    {
+        data_sources   = static_cast<const EvaluationCalculator&>(calculator_).dataSourcesRef();
+        dbcontent_name = calculator_.dbContentNameRef();
+    }
     else
-        data_sources = static_cast<const EvaluationCalculator&>(calculator_).dataSourcesTst();
+    {
+        data_sources   = static_cast<const EvaluationCalculator&>(calculator_).dataSourcesTst();
+        dbcontent_name = calculator_.dbContentNameTst();
+    }
 
     unsigned int ds_id;
 
@@ -165,7 +172,8 @@ void EvaluationDataSourceWidget::updateDataSourcesSlot()
     {
         ds_id = stoull(it.first);
 
-        if (!ctx_man.hasDataSource(ds_id))
+        // only data sources with data, a selected one without stays selected in the configuration
+        if (!calculator_.dataSourceAvailable(ds_id, dbcontent_name))
             continue;
 
         auto* ds = ctx_man.dataSource(ds_id);

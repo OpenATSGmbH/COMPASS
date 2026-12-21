@@ -476,6 +476,10 @@ void CompassRoot::connectManagers()
                      eval_manager_.get(), &EvaluationManager::dataSourcesChangedSlot);
     QObject::connect(context_manager_.get(), &context::DBContextManager::dataSourcesChangedSignal,
                      eval_manager_.get(), &EvaluationManager::dataSourcesChangedSlot);
+    // the evaluation lists the data sources with inserted data: an insert for sensors already in the
+    // context (import, reconstruction) changes only the counts
+    QObject::connect(context_manager_.get(), &context::DBContextManager::countsChangedSignal,
+                     eval_manager_.get(), &EvaluationManager::dataSourcesChangedSlot);
 
     // sectors changed (direct edits within active context)
     QObject::connect(context_manager_.get(), &context::DBContextManager::sectorsChangedSignal,

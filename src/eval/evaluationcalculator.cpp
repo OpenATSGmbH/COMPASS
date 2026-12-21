@@ -625,7 +625,7 @@ std::map<unsigned int, std::set<unsigned int>> EvaluationCalculator::usedDataSou
         return data_sources;
 
     for (const auto& ds_it : data_sources_tst_.at(settings_.dbcontent_name_tst_))
-        if (ds_it.second)
+        if (ds_it.second && dataSourceAvailable(std::stoull(ds_it.first), settings_.dbcontent_name_tst_))
             data_sources[std::stoull(ds_it.first)] = { settings_.line_id_tst_ };
 
     return data_sources;
@@ -673,7 +673,7 @@ std::map<unsigned int, std::set<unsigned int>> EvaluationCalculator::usedDataSou
 
         traced_assert(ds_man.hasDataSource(ds_id));
 
-        if (ds_it.second)
+        if (ds_it.second && dataSourceAvailable(ds_id, settings_.dbcontent_name_ref_))
             data_sources.insert(make_pair(ds_id, line_ref_set));
     }
 
@@ -690,7 +690,7 @@ std::map<unsigned int, std::set<unsigned int>> EvaluationCalculator::usedDataSou
 
         traced_assert(ds_man.hasDataSource(ds_id));
 
-        if (ds_it.second)
+        if (ds_it.second && dataSourceAvailable(ds_id, settings_.dbcontent_name_tst_))
         {
             if (data_sources.count(ds_id)) // same ds id
                 data_sources.at(ds_id).insert(line_tst_set.begin(), line_tst_set.end());
@@ -755,6 +755,17 @@ void EvaluationCalculator::checkMinHeightFilterValid()
 }
 
 /**
+ * Notice: a selected data source without data in the open database is kept in the selection, but not shown and
+ * not used, so the evaluation needs a selected one with data on both sides.
+ */
+bool EvaluationCalculator::dataSourceAvailable(unsigned int ds_id, const std::string& dbcontent_name) const
+{
+    const auto& ds_man = eval_man_.dbContextManager();
+
+    return ds_man.hasDataSource(ds_id) && ds_man.numInserted(ds_id, dbcontent_name) > 0;
+}
+
+/**
  */
 std::string EvaluationCalculator::dbContentNameRef() const
 {
@@ -809,7 +820,7 @@ set<unsigned int> EvaluationCalculator::activeDataSourcesRef()
         unsigned int ds_id = stoull(ds_it.first);
         traced_assert(ds_man.hasDataSource(ds_id));
 
-        if (ds_it.second)
+        if (ds_it.second && dataSourceAvailable(ds_id, settings_.dbcontent_name_ref_))
             srcs.insert(ds_id);
     }
 
@@ -832,6 +843,9 @@ EvaluationCalculator::EvaluationDSInfo EvaluationCalculator::activeDataSourceInf
 
         unsigned int ds_id = stoull(ds_it.first);
         traced_assert(ds_man.hasDataSource(ds_id));
+
+        if (!dataSourceAvailable(ds_id, settings_.dbcontent_name_ref_))
+            continue;
 
         const auto& name = ds_man.dataSource(ds_id)->name();
 
@@ -907,7 +921,7 @@ set<unsigned int> EvaluationCalculator::activeDataSourcesTst()
         unsigned int ds_id = stoull(ds_it.first);
         traced_assert(ds_man.hasDataSource(ds_id));
 
-        if (ds_it.second)
+        if (ds_it.second && dataSourceAvailable(ds_id, settings_.dbcontent_name_tst_))
             srcs.insert(ds_id);
     }
 
@@ -930,6 +944,9 @@ EvaluationCalculator::EvaluationDSInfo EvaluationCalculator::activeDataSourceInf
 
         unsigned int ds_id = stoull(ds_it.first);
         traced_assert(ds_man.hasDataSource(ds_id));
+
+        if (!dataSourceAvailable(ds_id, settings_.dbcontent_name_tst_))
+            continue;
 
         const auto& name = ds_man.dataSource(ds_id)->name();
 
@@ -1344,7 +1361,7 @@ bool EvaluationCalculator::hasSelectedReferenceDataSources() const
         return false;
 
     for (auto& ds_it : data_sources_ref_.at(settings_.dbcontent_name_ref_))
-        if (ds_it.second)
+        if (ds_it.second && dataSourceAvailable(stoull(ds_it.first), settings_.dbcontent_name_ref_))
             return true;
 
     return false;
@@ -1358,7 +1375,7 @@ bool EvaluationCalculator::hasSelectedTestDataSources() const
         return false;
 
     for (auto& ds_it : data_sources_tst_.at(settings_.dbcontent_name_tst_))
-        if (ds_it.second)
+        if (ds_it.second && dataSourceAvailable(stoull(ds_it.first), settings_.dbcontent_name_tst_))
             return true;
 
     return false;
@@ -1475,11 +1492,11 @@ nlohmann::json::object_t EvaluationCalculator::getBaseViewableDataConfig () cons
     std::map<unsigned int, std::set<unsigned int>> data_sources;
 
     for (auto& src_it : data_sources_ref_.at(settings_.dbcontent_name_ref_))
-        if (src_it.second)
+        if (src_it.second && dataSourceAvailable(stoull(src_it.first), settings_.dbcontent_name_ref_))
             data_sources[stoull(src_it.first)].insert(settings_.line_id_ref_);
 
     for (auto& src_it : data_sources_tst_.at(settings_.dbcontent_name_tst_))
-        if (src_it.second)
+        if (src_it.second && dataSourceAvailable(stoull(src_it.first), settings_.dbcontent_name_tst_))
             data_sources[stoull(src_it.first)].insert(settings_.line_id_tst_);
 
     load_data[ViewPointKeys::VP_DS_KEY] = data_sources;
@@ -2106,7 +2123,7 @@ std::string EvaluationCalculator::suggestReportName() const
     std::string ds_sel;
     for (const auto& it : data_sources_tst_.at(settings_.dbcontent_name_tst_))
     {
-        if (it.second)
+        if (it.second && dataSourceAvailable(stoull(it.first), settings_.dbcontent_name_tst_))
         {
             ds_sel = it.first;
             break;

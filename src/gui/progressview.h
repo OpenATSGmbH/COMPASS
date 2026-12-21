@@ -35,6 +35,8 @@ class QLabel;
 class ProgressView
 {
 public:
+    static const int DefaultMinWidth; // minimum width of the standard views in pixels if the settings give none
+
     virtual ~ProgressView() = default;
 
     virtual void setValue(int value) = 0;

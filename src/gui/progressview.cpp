@@ -20,6 +20,27 @@
 #include <QProgressDialog>
 #include <QMessageBox>
 #include <QLabel>
+#include <QGridLayout>
+#include <QSpacerItem>
+
+namespace
+{
+
+/**
+ * Minimum width of a standard view: the one of the settings, else the default.
+ */
+int minWidth(const ProgressSettings& settings)
+{
+    return settings.min_width > 0 ? settings.min_width : ProgressView::DefaultMinWidth;
+}
+
+}
+
+/***************************************************************************
+ * ProgressView
+ ***************************************************************************/
+
+const int ProgressView::DefaultMinWidth = 300;
 
 /***************************************************************************
  * ProgressDialogView
@@ -63,8 +84,7 @@ ProgressDialogView::ProgressDialogView(const ProgressSettings& settings, QWidget
     dialog_->setAutoClose(false);
     dialog_->setAutoReset(false);
 
-    if (settings.min_width > 0)
-        dialog_->setMinimumWidth(settings.min_width);
+    dialog_->setMinimumWidth(minWidth(settings));
 
     if (settings.show_delay_ms > 0)
     {
@@ -95,12 +115,11 @@ void ProgressDialogView::setValue(int value)
 }
 
 /**
+ * Notice: the text goes through the dialog also with an own label, the dialog then grows to fit it.
  */
 void ProgressDialogView::setText(const std::string& text)
 {
-    if (label_)
-        label_->setText(QString::fromStdString(text));
-    else if (dialog_)
+    if (dialog_)
         dialog_->setLabelText(QString::fromStdString(text));
 }
 
@@ -119,6 +138,9 @@ void ProgressDialogView::end(ProgressSettings::CloseMode close_mode, const std::
 
     if (close_mode == ProgressSettings::CloseMode::Auto)
     {
+        // stops the show timer armed by the first setValue: it would show the hidden dialog again before the
+        // deferred delete runs, which can take long inside the nested event loops of a following operation
+        dialog_->reset();
         dialog_->hide();
         dialog_->deleteLater();
         return;
@@ -161,8 +183,10 @@ WaitBoxView::WaitBoxView(const ProgressSettings& settings, QWidget* parent)
     // do not steal os focus from other applications when popping up
     box_->setAttribute(Qt::WA_ShowWithoutActivating, true);
 
-    if (settings.min_width > 0)
-        box_->setMinimumWidth(settings.min_width);
+    // the box fixes its size to its layout on show, overriding a minimum width => a spacer widens the layout
+    if (auto layout = dynamic_cast<QGridLayout*>(box_->layout()))
+        layout->addItem(new QSpacerItem(minWidth(settings), 0, QSizePolicy::Minimum, QSizePolicy::Fixed),
+                        layout->rowCount(), 0, 1, layout->columnCount());
 
     box_->show();
 }

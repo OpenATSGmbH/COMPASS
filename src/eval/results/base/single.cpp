@@ -1219,9 +1219,11 @@ void Single::iterateDetails(const EvaluationDetails& details,
     }
     else if (nesting_mode == DetailNestingMode::SingleNested)
     {
-        traced_assert(details0.size() == 1);
+        // details read back from a report table are empty for a target without rows (only the
+        // child details have rows), as the single detail without children there is nothing to iterate
+        traced_assert(details0.size() <= 1);
 
-        if (details0[ 0 ].hasDetails())
+        if (!details0.empty() && details0[ 0 ].hasDetails())
         {
             const auto& details1 = details0[ 0 ].details();
 

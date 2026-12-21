@@ -24,6 +24,8 @@
 #include <QProgressDialog>
 #include <QMessageBox>
 #include <QLabel>
+#include <QPointer>
+#include <QTimer>
 
 namespace
 {
@@ -99,9 +101,18 @@ TEST_CASE("WidgetAppUI progress dialog options", "[gui][appui]")
         auto label = dialog->findChild<QLabel*>();
         REQUIRE(label);
         CHECK(label->alignment() == (Qt::AlignLeft | Qt::AlignVCenter));
+        CHECK(dialog->minimumWidth() == ProgressView::DefaultMinWidth);
 
         ui.progressSetText(id, "Step 2");
         CHECK(label->text() == "Step 2");
+
+        // a longer text grows the dialog, it is not cut
+        ui.progressSetText(id, "Sector Layer Some Long Sector Layer Name: Requirement Group Some Long Group Name\n"
+                               "Requirement Some Long Requirement Name\nElapsed: 00:01:23 Remaining: 00:04:56");
+
+        CHECK(dialog->width()  >= dialog->sizeHint().width());
+        CHECK(dialog->height() >= dialog->sizeHint().height());
+        CHECK(dialog->width()  >= label->sizeHint().width());
 
         ui.progressEnd(id, ProgressSettings::CloseMode::Auto, "");
     }
@@ -115,6 +126,65 @@ TEST_CASE("WidgetAppUI progress dialog options", "[gui][appui]")
         CHECK(!findTopLevel<QProgressDialog>("Test Progress Options"));
 
         ui.progressEnd(id, ProgressSettings::CloseMode::Auto, "");
+    }
+}
+
+TEST_CASE("WidgetAppUI ended progress dialog does not show again", "[gui][appui]")
+{
+    // the first setValue arms the dialog's show timer; an ended dialog lives on until its deferred delete runs,
+    // so a running timer would show it again (e.g. over the next operation's dialog)
+    auto activeTimers = [ ] (const QProgressDialog& dialog)
+    {
+        int active = 0;
+        for (auto timer : dialog.findChildren<QTimer*>())
+            if (timer->isActive())
+                ++active;
+        return active;
+    };
+
+    WidgetAppUI ui;
+
+    ProgressSettings settings;
+    settings.title = "Test Progress Ended";
+    settings.steps = 4;
+
+    SECTION("shown at once, value set after the show")
+    {
+        auto id = ui.progressBegin(settings);
+
+        QPointer<QProgressDialog> dialog = findTopLevel<QProgressDialog>("Test Progress Ended");
+        REQUIRE(dialog);
+
+        ui.progressSetValue(id, 0);
+        REQUIRE(activeTimers(*dialog) > 0);
+
+        ui.progressEnd(id, ProgressSettings::CloseMode::Auto, "");
+
+        REQUIRE(dialog);
+        CHECK(!dialog->isVisible());
+        CHECK(activeTimers(*dialog) == 0);
+    }
+
+    SECTION("deferred show, ended before it showed")
+    {
+        settings.title         = "Test Progress Ended Deferred"; // the dialog of the other section may still exist
+        settings.show_delay_ms = 700;
+
+        auto id = ui.progressBegin(settings);
+
+        // not visible yet => not found by findTopLevel()
+        QPointer<QProgressDialog> dialog;
+        for (auto w : QApplication::topLevelWidgets())
+            if (auto d = dynamic_cast<QProgressDialog*>(w); d && d->windowTitle() == "Test Progress Ended Deferred")
+                dialog = d;
+        REQUIRE(dialog);
+        REQUIRE(activeTimers(*dialog) > 0);
+
+        ui.progressEnd(id, ProgressSettings::CloseMode::Auto, "");
+
+        REQUIRE(dialog);
+        CHECK(!dialog->isVisible());
+        CHECK(activeTimers(*dialog) == 0);
     }
 }
 
@@ -134,6 +204,7 @@ TEST_CASE("WidgetAppUI wait box", "[gui][appui]")
 
     CHECK(box->text() == "Loading data ...");
     CHECK(box->standardButtons() == QMessageBox::NoButton);
+    CHECK(box->width() >= ProgressView::DefaultMinWidth);
 
     ui.progressEnd(id, ProgressSettings::CloseMode::Auto, "");
 

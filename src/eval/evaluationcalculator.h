@@ -115,6 +115,10 @@ public:
     void checkConfiguration();
 
     // data sources
+    // a data source of the active context with inserted data of the DBContent: only these are shown and count as
+    // selected, the stored selection keeps the others as they are
+    bool dataSourceAvailable(unsigned int ds_id, const std::string& dbcontent_name) const;
+
     std::string dbContentNameRef() const;
     void dbContentNameRef(const std::string& name);
 
