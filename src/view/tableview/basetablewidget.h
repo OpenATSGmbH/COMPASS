@@ -54,6 +54,9 @@ class COMPASS_VIEW_API BaseBufferTableWidget : public QWidget
 
     const QTableView* table() const { return table_; }
 
+    /// Sets the sort indicator of the header without a new sort, column -1 clears it
+    void setSortIndicator(int column, Qt::SortOrder order);
+
   protected:
     void initModel(BaseBufferTableModel* model);
 

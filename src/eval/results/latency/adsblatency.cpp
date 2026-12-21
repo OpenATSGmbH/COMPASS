@@ -229,14 +229,23 @@ void JoinedADSBLatency::accumulateSingleResult(const std::shared_ptr<Single>& si
 
     assert (single->resultUsable());
 
+    accumulateSingleResultCounts(single_result);
+
+    accumulator_.join(single->accumulator(), last);
+}
+
+/**
+*/
+void JoinedADSBLatency::accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result)
+{
+    std::shared_ptr<SingleADSBLatency> single = std::static_pointer_cast<SingleADSBLatency>(single_result);
+
     num_pos_         += single->numPos();
     num_no_data_     += single->numNoData();
     num_pos_outside_ += single->numPosOutside();
     num_pos_inside_  += single->numPosInside();
     num_value_ok_    += single->numValueOk();
     num_value_nok_   += single->numValueNok();
-
-    accumulator_.join(single->accumulator(), last);
 }
 
 /**

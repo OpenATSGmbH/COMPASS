@@ -22,7 +22,9 @@
 #include <QAbstractTableModel>
 
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class DBContentManager;
@@ -64,6 +66,9 @@ class COMPASS_VIEW_API BaseBufferTableModel : public QAbstractTableModel
     QVariant headerData(int section, Qt::Orientation orientation,
                         int role = Qt::DisplayRole) const override;
     void sort(int column, Qt::SortOrder order = Qt::AscendingOrder) override;
+    /// Column the rows are sorted by, -1 if none
+    int sortColumn() const { return sort_column_; }
+    Qt::SortOrder sortOrder() const { return sort_order_; }
 
     virtual void clearData() = 0;
     virtual void saveAsCSV(const std::string& file_name) = 0;
@@ -146,11 +151,20 @@ public:
     void beginCustomResetModel();
     void endCustomResetModel();
 
+    /// Stores the variable (content name, variable name) of the sort column, none if no
+    /// data column is sorted. Call after each change of sort_column_.
+    void updateSortVariable();
+    /// Moves sort_column_ to the new column of the sorted variable after a change of the
+    /// variable set, clears the sort if the variable was removed. Updates the sort indicator.
+    void remapSortColumn();
+
     TableView& view_;
     BaseBufferTableWidget* table_widget_{nullptr};
     TableViewDataSource& data_source_;
 
     int sort_column_{-1};
     Qt::SortOrder sort_order_{Qt::AscendingOrder};
+    /// variable of the sort column, the column number alone is invalid after a set change
+    std::optional<std::pair<std::string, std::string>> sort_variable_;
     bool resetting_model_{false};
 };

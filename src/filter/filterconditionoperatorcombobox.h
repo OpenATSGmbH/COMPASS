@@ -25,11 +25,18 @@
 class FilterConditionOperatorComboBox : public QComboBox
 {
   public:
-    FilterConditionOperatorComboBox(bool numeric_only = false, bool string_only = false)
+    /// null_only: only IS and IS NOT, e.g. for JSON variables
+    FilterConditionOperatorComboBox(bool numeric_only = false, bool string_only = false,
+                                    bool null_only = false)
     {
         QList<QString> stringlist;
 
-        if (stringlist.size() == 0)
+        if (null_only)
+        {
+            stringlist.append(QString::fromStdString(filter_op::is));
+            stringlist.append(QString::fromStdString(filter_op::is_not));
+        }
+        else
         {
             stringlist.append(QString::fromStdString(filter_op::equal));
             stringlist.append(QString::fromStdString(filter_op::not_equal));

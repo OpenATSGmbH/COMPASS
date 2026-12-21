@@ -253,6 +253,14 @@ void TableView::viewInfoJSON_impl(nlohmann::json& info) const
     info[ ParamIgnoreTargetReports ] = settings_.ignore_non_target_reports_;
 }
 
+/**
+ * E.g. a Report Variable of a report the opened database does not hold is removed from the columns.
+ */
+void TableView::adaptConfigToDatabase()
+{
+    data_source_->getSet()->removeUnavailableVariables();
+}
+
 const TableView::Settings& TableView::settings() const
 {
     return settings_;

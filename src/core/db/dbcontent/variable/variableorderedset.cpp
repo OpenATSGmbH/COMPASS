@@ -62,9 +62,9 @@ VariableOrderedSet::VariableOrderedSet(nlohmann::json& config, DBContentManager&
         }
         else if (!dbcont_man.existsDBContent(def_it.first))
         {
-            //a content this database does not hold, for example a Report of another database.
-            //The name stays in the configuration and comes back with the data, decision 19 of
-            //readme_dynamic_dbcontent.md
+            //a content not known before a database is open, for example a Report. The name stays
+            //until the database open, removeUnavailableVariables() removes it if the database
+            //does not hold it, decision 19 of readme_dynamic_dbcontent.md
             logdbg << "content '" << def_it.first << "' not available, variable "
                    << def_it.second << " kept";
         }
@@ -158,6 +158,42 @@ void VariableOrderedSet::removeVariableAt(unsigned int index, bool signal_change
     notifyModifications();
 
     if (signal_changes)
+    {
+        emit variableRemovedSignal();
+        emit setChangedSignal();
+    }
+}
+
+/**
+ * Removes the variables the current database does not hold, e.g. a Report Variable of a report of
+ * another database. Only with an open database, before that no report is known.
+ */
+void VariableOrderedSet::removeUnavailableVariables()
+{
+    bool removed = false;
+
+    for (auto& def_it : definitions())
+    {
+        bool available;
+
+        if (def_it.first == META_OBJECT_NAME)
+            available = dbcont_man_.existsMetaVariable(def_it.second);
+        else if (dbcont_man_.existsReportContent(def_it.first))
+            available = dbcont_man_.reportContent(def_it.first).hasVariable(def_it.second);
+        else
+            available = dbcont_man_.existsDBContent(def_it.first)
+                     && dbcont_man_.dbContent(def_it.first).hasVariable(def_it.second);
+
+        if (available)
+            continue;
+
+        loginf << "variable '" << def_it.first << "' '" << def_it.second << "' not available, removed";
+
+        removeVariableAt(getIndexFor(def_it.first, def_it.second), false);
+        removed = true;
+    }
+
+    if (removed)
     {
         emit variableRemovedSignal();
         emit setChangedSignal();

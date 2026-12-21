@@ -92,6 +92,7 @@ protected:
 
     virtual void viewInfoJSON_impl(nlohmann::json& info) const override;
 
+    virtual void adaptConfigToDatabase() override;
 
     std::unique_ptr<TableViewModel> model_; // outlives widget_, deleted in the destructor
 

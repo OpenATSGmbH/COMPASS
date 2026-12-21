@@ -240,6 +240,7 @@ protected:
     void common_clearResults();
     void common_accumulateSingleResult(unsigned int utn, const PositionBase& single_result,
                                        bool last);
+    void common_accumulateSingleResultCounts(const PositionBase& single_result);
 
     boost::optional<double> common_computeResult() const;
     virtual boost::optional<double> computeFinalResultValue() const = 0;
@@ -270,6 +271,7 @@ protected:
 
     virtual void clearResults_impl() override;
     virtual void accumulateSingleResult(const std::shared_ptr<Single>& single_result, bool first, bool last) override;
+    virtual void accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result) override;
     virtual boost::optional<double> computeResult_impl() const override;
 
     virtual bool exportAsCSV(std::ofstream& strm) const override;
@@ -297,6 +299,7 @@ protected:
 
     virtual void clearResults_impl() override;
     virtual void accumulateSingleResult(const std::shared_ptr<Single>& single_result, bool first, bool last) override;
+    virtual void accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result) override;
     virtual boost::optional<double> computeResult_impl() const override;
 
     virtual bool exportAsCSV(std::ofstream& strm) const override;

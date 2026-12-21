@@ -37,6 +37,7 @@ public:
     float thresholdValue() const;
     COMPARISON_TYPE thresholdValueCheckType() const;
     bool failedValuesOfInterest() const;
+    bool checkPassedOk() const override { return failed_values_of_interest_; }
     bool useAveraging() const;
     float averagingWindow() const;
 

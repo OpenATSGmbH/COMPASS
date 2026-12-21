@@ -390,6 +390,20 @@ bool Joined::resultUsed(const std::shared_ptr<Single>& result) const
 
 /**
 */
+bool Joined::resultCountsOnly(const std::shared_ptr<Single>& result) const
+{
+    // a result without an own value that is not ignored, e.g. not ignored by the standard
+    // or by the target selection of the requirement
+    if (resultUsed(result) || result->resultUsable() || result->ignoreResult())
+        return false;
+
+    const auto* target = result->target();
+
+    return target->use() && !target->excludedRequirements().count(requirement_->name());
+}
+
+/**
+*/
 void Joined::iterateSingleResults(const SingleResultFunc& func,
                                   const SingleResultFunc& func_used,
                                   const SingleResultFunc& func_unused) const
@@ -479,6 +493,7 @@ void Joined::updateToChanges(bool reset_viewable)
     size_t nr = results_.size();
 
     std::vector<size_t> used;
+    std::vector<size_t> counts_only;
 
     //collect used results
     for (size_t i = 0; i < nr; ++i)
@@ -490,6 +505,8 @@ void Joined::updateToChanges(bool reset_viewable)
 
         if (resultUsed(single))
             used.push_back(i);
+        else if (resultCountsOnly(single))
+            counts_only.push_back(i);
     }
 
     size_t nu = used.size();
@@ -506,6 +523,10 @@ void Joined::updateToChanges(bool reset_viewable)
 
         accumulateSingleResult(single, i == 0, i == nu - 1);
     }
+
+    //accumulate the counts of used targets without an own result value
+    for (auto i : counts_only)
+        accumulateSingleResultCounts(results_[ i ]);
 
     //update result
     updateResult();

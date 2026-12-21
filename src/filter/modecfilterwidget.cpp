@@ -96,7 +96,12 @@ void ModeCFilterWidget::minValueEditedSlot(const QString& value)
     bool ok;
 
     float value_float = value.toFloat(&ok);
-    traced_assert(ok);
+
+    if (!ok) // input not complete yet, e.g. only '-'
+    {
+        logdbg << "skipping non-numeric value '" << value.toStdString() << "'";
+        return;
+    }
 
     loginf << "'" << value_float << "'";
 
@@ -114,7 +119,12 @@ void ModeCFilterWidget::maxValueEditedSlot(const QString& value)
     bool ok;
 
     float value_float = value.toFloat(&ok);
-    traced_assert(ok);
+
+    if (!ok) // input not complete yet, e.g. only '-'
+    {
+        logdbg << "skipping non-numeric value '" << value.toStdString() << "'";
+        return;
+    }
 
     loginf << "'" << value_float << "'";
 

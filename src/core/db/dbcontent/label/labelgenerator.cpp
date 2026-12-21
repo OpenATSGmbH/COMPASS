@@ -1534,6 +1534,41 @@ dbContent::Variable* LabelGenerator::labelVariable(const std::string& dbcontent_
     return nullptr;
 }
 
+/**
+ * Clears the label fields of variables the opened database does not hold, e.g. a Report Variable of a
+ * report of another database. Only with an open database, before that no report is known.
+ */
+void LabelGenerator::removeUnavailableLabelVariables()
+{
+    bool changed = false;
+
+    for (auto& dbcont_it : config_.label_config_.items())
+    {
+        for (auto& field_it : dbcont_it.value().items())
+        {
+            if (!field_it.value().is_string())
+                continue;
+
+            const std::string var_name = field_it.value().get<std::string>();
+
+            if (var_name.empty() || var_name == "Best available Identification")
+                continue;
+
+            //a DB content the database does not hold keeps its fields, as before
+            if (!dbcont_manager_.existsDBContent(dbcont_it.key()) || labelVariable(dbcont_it.key(), var_name))
+                continue;
+
+            loginf << "variable '" << var_name << "' in " << dbcont_it.key() << " not available, removed";
+
+            field_it.value() = "";
+            changed = true;
+        }
+    }
+
+    if (changed)
+        emit labelConfigChanged();
+}
+
 void LabelGenerator::addVariables (const std::string& dbcontent_name, dbContent::VariableSet& read_set)
 {
     traced_assert(config_.label_config_.contains(dbcontent_name));

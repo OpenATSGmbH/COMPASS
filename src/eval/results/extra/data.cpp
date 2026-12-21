@@ -224,6 +224,13 @@ void JoinedExtraData::clearResults_impl()
 */
 void JoinedExtraData::accumulateSingleResult(const std::shared_ptr<Single>& single_result, bool first, bool last)
 {
+    accumulateSingleResultCounts(single_result);
+}
+
+/**
+*/
+void JoinedExtraData::accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result)
+{
     std::shared_ptr<SingleExtraData> single = std::static_pointer_cast<SingleExtraData>(single_result);
 
     num_extra_ += single->numExtra();

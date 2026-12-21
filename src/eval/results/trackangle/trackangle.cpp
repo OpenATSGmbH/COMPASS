@@ -257,18 +257,12 @@ std::vector<Single::TargetInfo> SingleTrackAngle::targetInfos() const
 */
 bool SingleTrackAngle::detailIsOk(const EvaluationDetail& detail) const
 {
-    auto req = dynamic_cast<const EvaluationRequirement::TrackAngle*>(requirement_.get());
-    traced_assert(req);
-
-    bool failed_values_of_interest = req->failedValuesOfInterest();
-
     // no comparison (no reference, outside, no test value): not an issue
     auto check_passed = detail.getValueAs<bool>(DetailKey::CheckPassed);
     if (!check_passed.has_value())
         return true;
 
-    return (( failed_values_of_interest &&  check_passed.value()) ||
-            (!failed_values_of_interest && !check_passed.value()));
+    return ReportTableDefinition::checkPassedIsOk(check_passed.value(), requirement_->checkPassedOk());
 }
 
 /**
@@ -359,6 +353,17 @@ void JoinedTrackAngle::accumulateSingleResult(const std::shared_ptr<Single>& sin
 {
     std::shared_ptr<SingleTrackAngle> single_ta = std::static_pointer_cast<SingleTrackAngle>(single_result);
 
+    accumulateSingleResultCounts(single_result);
+
+    accumulator_.join(single_ta->accumulator(), last);
+}
+
+/**
+*/
+void JoinedTrackAngle::accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result)
+{
+    std::shared_ptr<SingleTrackAngle> single_ta = std::static_pointer_cast<SingleTrackAngle>(single_result);
+
     num_pos_          += single_ta->numPos();
     num_no_ref_       += single_ta->numNoRef();
     num_pos_outside_  += single_ta->numPosOutside();
@@ -366,8 +371,6 @@ void JoinedTrackAngle::accumulateSingleResult(const std::shared_ptr<Single>& sin
     num_no_tst_value_ += single_ta->numNoTstValues();
     num_comp_failed_  += single_ta->numCompFailed();
     num_comp_passed_  += single_ta->numCompPassed();
-
-    accumulator_.join(single_ta->accumulator(), last);
 }
 
 /**

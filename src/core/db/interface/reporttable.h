@@ -116,6 +116,16 @@ struct ReportTableDefinition
     /// texts of the set bits of a detail code, in bit order, separated by ", "
     std::string detailCodeText(std::uint32_t code) const;
 
+    /**
+     * The one rule for the outcome of a check: a row (or detail) is ok if its check_passed value
+     * equals check_passed_ok. check_passed_ok is false for requirements whose failed comparisons
+     * are the expected outcome, e.g. a Probability of False Target Report counts the reports
+     * whose distance passes the "greater than threshold" check: those are the issues.
+     */
+    static bool checkPassedIsOk(bool check_passed, bool check_passed_ok);
+    /// checkPassedIsOk() with the check_passed_ok of this table
+    bool checkPassedIsOk(bool check_passed) const;
+
     nlohmann::json toJSON() const;
     bool fromJSON(const nlohmann::json& j);
 
@@ -138,6 +148,7 @@ struct ReportTableDefinition
     std::vector<std::string>       host_dbcontents;            // data contents the record numbers refer to
     std::vector<ReportTableColumn> columns;
     std::map<unsigned int, std::string> detail_code_texts;     // bit index of the detail code to its text
+    bool                           check_passed_ok = true;     // check_passed value of an ok row, see checkPassedIsOk()
 };
 
 /**

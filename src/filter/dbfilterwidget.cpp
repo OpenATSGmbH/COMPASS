@@ -172,17 +172,30 @@ void DBFilterWidget::updateChildWidget()
             edit->setDisabled(true);
         }
 
-        // typed value: stored by the condition if valid, else marked
-        auto inputChanged = [ this, &cond, edit ] (const QString& text)
+        // invalid typed or stored value (e.g. from the configuration) => colored, reason as tooltip
+        auto updateValueStyle = [ &cond, edit ] ()
         {
-            bool valid = cond.setInputValue(text.toStdString());
-            edit->setStyleSheet(valid ? "" : LINE_EDIT_INVALID_STYLE);
+            // the typed value, else the stored one
+            const std::string reason = cond.lastValueError().empty() ? cond.invalidReason() : cond.lastValueError();
+
+            edit->setStyleSheet(reason.empty() ? "" : LINE_EDIT_INVALID_STYLE);
+            edit->setToolTip(QString::fromStdString(reason));
+        };
+
+        if (cond.usable())
+            updateValueStyle();
+
+        // typed value: stored by the condition if valid, else marked
+        auto inputChanged = [ this, &cond, edit, updateValueStyle ] (const QString& text)
+        {
+            cond.setInputValue(text.toStdString());
+            updateValueStyle();
 
             conditionChanged();
         };
 
         // label or value changed on the data side (reset, view point, filter code)
-        auto condChanged = [ this, &cond, label, edit ] ()
+        auto condChanged = [ this, &cond, label, edit, updateValueStyle ] ()
         {
             label->setText(QString::fromStdString(cond.labelText()));
 
@@ -191,7 +204,7 @@ void DBFilterWidget::updateChildWidget()
             if (edit->text() != value)
                 edit->setText(value); // validated and styled by inputChanged
             else
-                edit->setStyleSheet(cond.valueInvalid() ? LINE_EDIT_INVALID_STYLE : "");
+                updateValueStyle();
 
             conditionChanged();
         };

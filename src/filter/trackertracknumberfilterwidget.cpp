@@ -24,6 +24,7 @@
 #include <QLineEdit>
 #include <QCheckBox>
 #include <QDateTimeEdit>
+#include <QRegularExpressionValidator>
 
 using namespace std;
 using namespace Utils;
@@ -59,6 +60,8 @@ void TrackerTrackNumberFilterWidget::update()
             QLineEdit* value_edit = new QLineEdit(line_it.second.c_str());
             value_edit->setProperty("ds_id", ds_it.first);
             value_edit->setProperty("line_id", line_it.first);
+            // only track numbers, separated by commas
+            value_edit->setValidator(new QRegularExpressionValidator(QRegularExpression("[0-9, ]*"), value_edit));
             connect(value_edit, &QLineEdit::textEdited, this, &TrackerTrackNumberFilterWidget::valueEditedSlot);
 
             addNameValuePair(ds_name + " " + String::lineStrFrom(line_it.first) + " Track Number IN", value_edit);

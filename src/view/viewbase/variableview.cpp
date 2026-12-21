@@ -158,6 +158,8 @@ ViewVariable& VariableView::addVariable(const std::string& id,
     var.settings().show_meta_vars   = show_meta_vars;
     var.settings().show_empty_vars  = show_empty_vars;
     var.settings().allow_empty_var  = allow_empty_var;
+    var.settings().default_dbcont   = default_dbcont;
+    var.settings().default_name     = default_name;
     var.settings().valid_data_types = std::set<PropertyDataType>(valid_data_types.begin(), valid_data_types.end());
 
     registerParameter(var.regParamDBCont() , &var.settings().data_var_dbcont , default_dbcont );
@@ -453,7 +455,7 @@ void VariableView::loadingDone()
 
 /**
  * E.g. a Report Variable of a report the opened database does not hold. Only with an open database,
- * before that no report is known.
+ * before that no report is known. A variable that may not be empty gets its default variable.
  */
 void VariableView::adaptConfigToDatabase()
 {
@@ -461,12 +463,22 @@ void VariableView::adaptConfigToDatabase()
     {
         auto& var = variable((int)i);
 
-        if (!var.settings().allow_empty_var || var.isEmpty() || var.hasVariable())
+        if (var.isEmpty() || var.hasVariable())
             continue;
 
-        loginf << "variable " << var.id() << " '" << var.settings().data_var_dbcont << "' '"
-               << var.settings().data_var_name << "' not available, set to empty";
+        if (var.settings().allow_empty_var)
+        {
+            loginf << "variable " << var.id() << " '" << var.settings().data_var_dbcont << "' '"
+                   << var.settings().data_var_name << "' not available, set to empty";
 
-        var.setEmpty(false);
+            var.setEmpty(false);
+            continue;
+        }
+
+        loginf << "variable " << var.id() << " '" << var.settings().data_var_dbcont << "' '"
+               << var.settings().data_var_name << "' not available, set to default '"
+               << var.settings().default_dbcont << "' '" << var.settings().default_name << "'";
+
+        var.set(var.settings().default_dbcont, var.settings().default_name, false);
     }
 }

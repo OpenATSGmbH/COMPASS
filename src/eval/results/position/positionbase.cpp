@@ -174,21 +174,10 @@ bool SinglePositionBaseCommon::common_detailIsOk(const EvaluationDetail& detail,
     if (!detail.getValue(DetailKey::Value).isValid())
         return true;
 
-    const EvaluationRequirement::PositionDistance* req = dynamic_cast<const EvaluationRequirement::PositionDistance*>(requirement.get());
-
     auto check_passed = detail.getValueAs<bool>(DetailKey::CheckPassed);
     traced_assert(check_passed.has_value());
 
-    if (req)
-    {
-        //distance requirement => check failed values of interest
-        auto failed_values_of_interest = req->failedValuesOfInterest();
-
-        return (( failed_values_of_interest &&  check_passed.value()) ||
-                (!failed_values_of_interest && !check_passed.value()));
-    }
-
-    return check_passed.value();
+    return ReportTableDefinition::checkPassedIsOk(check_passed.value(), requirement->checkPassedOk());
 }
 
 /**
@@ -494,13 +483,7 @@ void JoinedPositionBase::common_clearResults()
 void JoinedPositionBase::common_accumulateSingleResult(unsigned int utn, const PositionBase& single_result,
                                                        bool last)
 {
-    num_pos_         += single_result.numPos();
-    num_no_ref_      += single_result.numNoRef();
-    num_pos_outside_ += single_result.numPosOutside();
-    num_pos_inside_  += single_result.numPosInside();
-    num_ref_inaccurate_ += single_result.numRefInaccurate();
-    num_passed_      += single_result.numPassed();
-    num_failed_      += single_result.numFailed();
+    common_accumulateSingleResultCounts(single_result);
 
     if (single_result.accumulator().max() > 10000)
     {
@@ -510,6 +493,19 @@ void JoinedPositionBase::common_accumulateSingleResult(unsigned int utn, const P
     }
 
     accumulator_.join(single_result.accumulator(), last);
+}
+
+/**
+*/
+void JoinedPositionBase::common_accumulateSingleResultCounts(const PositionBase& single_result)
+{
+    num_pos_         += single_result.numPos();
+    num_no_ref_      += single_result.numNoRef();
+    num_pos_outside_ += single_result.numPosOutside();
+    num_pos_inside_  += single_result.numPosInside();
+    num_ref_inaccurate_ += single_result.numRefInaccurate();
+    num_passed_      += single_result.numPassed();
+    num_failed_      += single_result.numFailed();
 }
 
 /**
@@ -671,6 +667,15 @@ void JoinedPositionProbabilityBase::accumulateSingleResult(
 
 /**
 */
+void JoinedPositionProbabilityBase::accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result)
+{
+    std::shared_ptr<SinglePositionProbabilityBase> single = std::static_pointer_cast<SinglePositionProbabilityBase>(single_result);
+
+    common_accumulateSingleResultCounts(*single);
+}
+
+/**
+*/
 boost::optional<double> JoinedPositionProbabilityBase::computeResult_impl() const
 {
     loginf << "start" << type()
@@ -751,6 +756,15 @@ void JoinedPositionValueBase::accumulateSingleResult(
     std::shared_ptr<SinglePositionValueBase> single = std::static_pointer_cast<SinglePositionValueBase>(single_result);
 
     common_accumulateSingleResult(single->utn(), *single, last);
+}
+
+/**
+*/
+void JoinedPositionValueBase::accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result)
+{
+    std::shared_ptr<SinglePositionValueBase> single = std::static_pointer_cast<SinglePositionValueBase>(single_result);
+
+    common_accumulateSingleResultCounts(*single);
 }
 
 /**

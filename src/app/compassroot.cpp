@@ -449,8 +449,6 @@ void CompassRoot::connectManagers()
     QObject::connect(context_manager_.get(), &context::DBContextManager::sectorsChangedSignal,
                      filter_manager_.get(), &FilterManager::sectorsChangedSlot);
 
-    QObject::connect(compass, &COMPASS::databaseOpenedSignal,
-                     view_manager_.get(), &ViewManager::databaseOpenedSlot);
     QObject::connect(compass, &COMPASS::databaseClosedSignal,
                      view_manager_.get(), &ViewManager::databaseClosedSlot);
 
@@ -465,6 +463,11 @@ void CompassRoot::connectManagers()
                      task_manager_.get(), &TaskManager::databaseAboutToCloseSlot);
     QObject::connect(compass, &COMPASS::databaseClosedSignal,
                      task_manager_.get(), &TaskManager::databaseClosedSlot);
+
+    // the views adapt their configuration to the opened database (e.g. unavailable Report
+    // Variables), so they are informed after TaskManager has loaded the reports
+    QObject::connect(compass, &COMPASS::databaseOpenedSignal,
+                     view_manager_.get(), &ViewManager::databaseOpenedSlot);
 
     QObject::connect(compass, &COMPASS::databaseOpenedSignal,
                      log_store, &LogStore::databaseOpenedSlot);

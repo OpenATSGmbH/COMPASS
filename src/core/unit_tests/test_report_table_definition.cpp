@@ -77,3 +77,49 @@ TEST_CASE("ReportTableDefinition detail code texts", "[report_table]")
         CHECK(read.detailCodeText(1u << 0) == "");
     }
 }
+
+TEST_CASE("ReportTableDefinition check_passed_ok", "[report_table]")
+{
+    SECTION("the one rule: a check is ok if check_passed equals check_passed_ok")
+    {
+        CHECK( ReportTableDefinition::checkPassedIsOk(true,  true ));
+        CHECK(!ReportTableDefinition::checkPassedIsOk(false, true ));
+        CHECK(!ReportTableDefinition::checkPassedIsOk(true,  false));
+        CHECK( ReportTableDefinition::checkPassedIsOk(false, false));
+    }
+
+    SECTION("a new definition reads check_passed as ok")
+    {
+        ReportTableDefinition def;
+        CHECK(def.check_passed_ok);
+        CHECK( def.checkPassedIsOk(true));
+        CHECK(!def.checkPassedIsOk(false));
+    }
+
+    SECTION("a reversed definition is stored with the report and read back reversed")
+    {
+        auto def = definitionWithTexts();
+        def.check_passed_ok = false;
+
+        ReportTableDefinition read;
+        REQUIRE(read.fromJSON(def.toJSON()));
+
+        CHECK(!read.check_passed_ok);
+        CHECK(!read.checkPassedIsOk(true));
+        CHECK( read.checkPassedIsOk(false));
+    }
+
+    SECTION("a definition stored before check_passed_ok reads check_passed as ok")
+    {
+        auto def = definitionWithTexts();
+        def.check_passed_ok = false;
+
+        auto j = def.toJSON();
+        j.erase("check_passed_ok");
+
+        ReportTableDefinition read;
+        REQUIRE(read.fromJSON(j));
+
+        CHECK(read.check_passed_ok);
+    }
+}

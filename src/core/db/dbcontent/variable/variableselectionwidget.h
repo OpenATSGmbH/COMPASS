@@ -85,6 +85,10 @@ class COMPASS_CORE_API VariableSelectionWidget : public QFrame, public ui_test::
     bool showEmptyVariable() const;
     void showEmptyVariable(bool show_empty_variable);
 
+    /// offer the Report Variables of the stored reports, true by default
+    bool showReportVariables() const { return show_report_variables_; }
+    void showReportVariables(bool show) { show_report_variables_ = show; }
+
     bool showExistingInDBOnly() const;
     void showExistingInDBOnly(bool show_existing_only);
 
@@ -118,6 +122,7 @@ class COMPASS_CORE_API VariableSelectionWidget : public QFrame, public ui_test::
     bool unavailable_variable_selected_{false}; // see selectedUnavailableVariable()
 
     bool show_empty_variable_{true};
+    bool show_report_variables_{true};
 
     bool show_meta_variables_{false};
     bool show_meta_variables_only_{false};

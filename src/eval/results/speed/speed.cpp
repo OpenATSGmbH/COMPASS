@@ -253,18 +253,12 @@ std::vector<Single::TargetInfo> SingleSpeed::targetInfos() const
 */
 bool SingleSpeed::detailIsOk(const EvaluationDetail& detail) const
 {
-    EvaluationRequirement::Speed* req = dynamic_cast<EvaluationRequirement::Speed*>(requirement_.get());
-    traced_assert(req);
-
-    auto failed_values_of_interest = req->failedValuesOfInterest();
-
     // no comparison (no reference, outside, no test value): not an issue
     auto check_passed = detail.getValueAs<bool>(DetailKey::CheckPassed);
     if (!check_passed.has_value())
         return true;
 
-    return (( failed_values_of_interest &&  check_passed.value()) ||
-            (!failed_values_of_interest && !check_passed.value()));
+    return ReportTableDefinition::checkPassedIsOk(check_passed.value(), requirement_->checkPassedOk());
 }
 
 /**
@@ -347,6 +341,17 @@ void JoinedSpeed::accumulateSingleResult(const std::shared_ptr<Single>& single_r
 {
     std::shared_ptr<SingleSpeed> single = std::static_pointer_cast<SingleSpeed>(single_result);
 
+    accumulateSingleResultCounts(single_result);
+
+    accumulator_.join(single->accumulator(), last);
+}
+
+/**
+*/
+void JoinedSpeed::accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result)
+{
+    std::shared_ptr<SingleSpeed> single = std::static_pointer_cast<SingleSpeed>(single_result);
+
     num_pos_          += single->numPos();
     num_no_ref_       += single->numNoRef();
     num_pos_outside_  += single->numPosOutside();
@@ -354,8 +359,6 @@ void JoinedSpeed::accumulateSingleResult(const std::shared_ptr<Single>& single_r
     num_no_tst_value_ += single->numNoTstValues();
     num_comp_failed_  += single->numCompFailed();
     num_comp_passed_  += single->numCompPassed();
-
-    accumulator_.join(single->accumulator(), last);
 }
 
 /**

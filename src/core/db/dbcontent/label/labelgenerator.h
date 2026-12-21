@@ -176,6 +176,7 @@ public:
     uint64_t configGeneration() const { return config_generation_; }
 
     void checkLabelConfig();
+    void removeUnavailableLabelVariables();
     nlohmann::json labelConfig() const;
     void labelConfig(const nlohmann::json& label_config); // e.g. edited in LabelContentDialog
 

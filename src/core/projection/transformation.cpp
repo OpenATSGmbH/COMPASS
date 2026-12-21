@@ -39,6 +39,8 @@ Transformation::Transformation(const boost::optional<double>& max_wgs_dist_custo
 ,   max_wgs_dist_(max_wgs_dist_custom.has_value() ? max_wgs_dist_custom.value() : MaxWGS84Distance)
 {
     wgs84_->SetWellKnownGeogCS("WGS84");
+    // coordinates are passed as (longitude, latitude), GDAL 3 expects (latitude, longitude) by default
+    wgs84_->SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
 }
 
 /**
@@ -48,6 +50,7 @@ Transformation::Transformation (const Transformation& a)
 ,   local_(new OGRSpatialReference)
 {
     wgs84_->SetWellKnownGeogCS("WGS84");
+    wgs84_->SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
 }
 
 /**
@@ -218,6 +221,8 @@ FixedTransformation::FixedTransformation(double lat1, double lon1)
 ,   local_(new OGRSpatialReference())
 {
     wgs84_->SetWellKnownGeogCS("WGS84");
+    // coordinates are passed as (longitude, latitude), GDAL 3 expects (latitude, longitude) by default
+    wgs84_->SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
 
     local_->SetStereographic(lat1, lon1, 1.0, 0.0, 0.0);
 

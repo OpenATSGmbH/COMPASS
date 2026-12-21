@@ -162,6 +162,7 @@ void VariableSelectionWidget::showDialogSlot()
     dialog_settings.only_data_types = only_data_types_;
     dialog_settings.show_existing_in_db_only = show_existing_in_db_only_;
     dialog_settings.show_empty_variable = show_empty_variable_;
+    dialog_settings.show_reports = show_report_variables_;
     dialog_settings.multi_select = false;
 
     VariableSelectionDialog dialog(dbcont_man_, dialog_settings, this);
@@ -498,7 +499,7 @@ bool VariableSelectionWidget::uiSet(const QString& str)
     else if (dbcont_man_.existsReportContent(obj_name))
     {
         // a Report Variable, "<report name>|<report name>: <display name>"
-        if (!dbcont_man_.existsReportVariable(obj_name, var_name))
+        if (!show_report_variables_ || !dbcont_man_.existsReportVariable(obj_name, var_name))
             return false;
     }
     else

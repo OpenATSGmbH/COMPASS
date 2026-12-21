@@ -205,7 +205,7 @@ void VariableOrderedSetWidget::updateVariableListSlot()
 
     for (const auto& def_it: set_.definitions())
     {
-        // empty for a variable this database does not hold, the entry stays, decision 19
+        // empty for a variable this database does not hold (removed at the database open), decision 19
         tooltip = manager.variableDefinitionInfo(def_it.first, def_it.second);
 
         if (tooltip.empty())

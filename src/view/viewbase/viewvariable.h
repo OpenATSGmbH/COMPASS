@@ -52,6 +52,10 @@ public:
         bool show_meta_vars  = true;
         bool show_empty_vars = false;
         bool allow_empty_var = false;
+
+        //variable set if the configured one is not available and empty is not allowed
+        std::string default_dbcont;
+        std::string default_name;
     };
 
     ViewVariable(const std::string& id_str, int idx, VariableView* view = nullptr);

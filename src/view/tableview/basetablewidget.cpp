@@ -29,6 +29,7 @@
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QTableView>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
 
 BaseBufferTableWidget::BaseBufferTableWidget(TableView& view, TableViewDataSource& data_source,
@@ -152,6 +153,15 @@ void BaseBufferTableWidget::resizeColumns()
 {
     traced_assert(table_);
     table_->resizeColumnsToContents();
+}
+
+void BaseBufferTableWidget::setSortIndicator(int column, Qt::SortOrder order)
+{
+    traced_assert(table_);
+
+    // no sortIndicatorChanged signal, the model already holds the new sort column
+    QSignalBlocker blocker(table_->horizontalHeader());
+    table_->horizontalHeader()->setSortIndicator(column, order);
 }
 
 void BaseBufferTableWidget::keyPressEvent(QKeyEvent* event)

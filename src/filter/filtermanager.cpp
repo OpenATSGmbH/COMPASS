@@ -18,6 +18,7 @@
 #include "filtermanager.h"
 
 #include "dbfilter.h"
+#include "dbfiltercondition.h"
 #include "dbcontent/dbcontent.h"
 #include "dbcontent/dbcontentmanager.h"
 #include "dbcontent/dbcontentdataengine.h"
@@ -560,6 +561,13 @@ void FilterManager::databaseOpenedSlot()
 
     if (hasFilter("Time of Day"))
         filterChanged(*getFilter("Time of Day"), DBFilter::Change::Values);
+
+    // the stored condition values are checked against the variables of the database => the
+    // filter widgets re-read them
+    for (auto& filter : filters_)
+        if (!filter->unusable())
+            for (auto& condition : filter->getConditions())
+                condition->update();
 
     //the context of the database is active now, drop sector layers of a previous context
     if (hasFilter("Sectors"))

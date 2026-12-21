@@ -276,6 +276,13 @@ void JoinedFalseBase::clearResults_impl()
 */
 void JoinedFalseBase::accumulateSingleResult(const std::shared_ptr<Single>& single_result, bool first, bool last)
 {
+    accumulateSingleResultCounts(single_result);
+}
+
+/**
+*/
+void JoinedFalseBase::accumulateSingleResultCounts(const std::shared_ptr<Single>& single_result)
+{
     std::shared_ptr<SingleFalseBase> single_false = std::static_pointer_cast<SingleFalseBase>(single_result);
 
     num_updates_     += single_false->numUpdates();
