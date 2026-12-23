@@ -9,6 +9,7 @@
 #   dependencies of system libraries such as libGL are resolved via their own search path and not checked)
 # - a static COMPASS archive (libcompass_*.a) is bundled
 # - the platform plugin xcb (GUI) or offscreen (--headless) is missing
+# - the OSG plugin osgdb_lerc is missing or does not find the bundled libLerc
 #
 # Usage: check_appimage.sh <appimage> <build dir with install_manifest.txt>
 
@@ -73,6 +74,17 @@ for platform in libqxcb.so libqoffscreen.so; do
         fail "missing platform plugin usr/plugins/platforms/$platform"
     fi
 done
+
+# LERC plugin (ArcGIS elevation layers): nothing else loads libLerc, so the plugin has to find it itself
+LERC_PLUGIN=lib/osgPlugins-3.6.5/osgdb_lerc.so
+if [[ ! -f "$ROOT/$LERC_PLUGIN" ]]; then
+    fail "missing $LERC_PLUGIN"
+else
+    lerc_path=$(ldd "$ROOT/$LERC_PLUGIN" | awk '/libLerc/ {print $3}')
+    if [[ "$lerc_path" != "$ROOT"/* ]]; then
+        fail "$LERC_PLUGIN: libLerc found at '$lerc_path' instead of lib/"
+    fi
+fi
 
 for archive in $(find "$ROOT" -name 'libcompass_*.a'); do
     fail "static archive ${archive#$ROOT} bundled"

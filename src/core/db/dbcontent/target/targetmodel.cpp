@@ -22,6 +22,7 @@
 #include "logger.h"
 #include "files.h"
 
+#include <QBrush>
 #include <QThread>
 
 using namespace std;

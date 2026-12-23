@@ -29,6 +29,8 @@ cp -r /usr/lib64/osgPlugins-3.6.5/ appimage/appdir/lib/ 2>/dev/null || true
 cp /usr/lib64/libosgEarth* appimage/appdir/lib/ 2>/dev/null || true
 # LERC, needed by the osgdb_lerc plugin (nothing else links it)
 cp -P /usr/lib/libLerc.so* appimage/appdir/lib/ 2>/dev/null || true
+# the plugin has no RUNPATH => would only find a libLerc installed on the host
+patchelf --set-rpath '$ORIGIN/..' appimage/appdir/lib/osgPlugins-3.6.5/osgdb_lerc.so
 
 # PROJ data (proj.db) of the bundled libproj, PROJ_DATA / PROJ_LIB set by compass_client. The host's
 # proj.db of a different PROJ version cannot be read (osgEarth then crashes on a null SRS).
